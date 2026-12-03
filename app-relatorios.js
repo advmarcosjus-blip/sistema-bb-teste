@@ -277,6 +277,8 @@ window.formCliente = id => {
   $('#cOk').onclick = async()=>{
     const row={nome:$('#cNome').value.trim(),documento:$('#cDoc').value.trim(),telefone:$('#cTel').value.trim(),email:$('#cEmail').value.trim(),obs:$('#cObs').value.trim()};
     if(!row.nome){toast('Informe o nome.');return;}
+    if(row.documento && tipoDoc(row.documento)==='invalido'){ toast('CPF/CNPJ inválido: confira o número.'); return; }
+    const dupDoc=clienteComDoc(S.clientes,row.documento,id); if(dupDoc){ toast('Já existe cliente cadastrado com este CPF/CNPJ: '+dupDoc.nome); return; }
     let cid=id;
     if(id){ await q(sb.from('clientes').update(row).eq('id',id)); Object.assign(c,row);} else { const d=await q(sb.from('clientes').insert(row).select()); S.clientes.push(d[0]); cid=d[0].id; }
     // sincroniza processos: mantém os que continuam, cria novos, remove os apagados
