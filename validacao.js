@@ -30,3 +30,7 @@ function erroApenso(lista, id, principalId){
   if (pr.apenso_de) return 'O processo escolhido já é apenso de outro. Apense ao processo principal dele.';
   if (id && apensosDe(lista, id).length) return 'Este processo tem apensos. Ele não pode ser apensado a outro.';
   return ''; }
+// etiquetas: nome limpo e chave de comparação (ignora maiúsculas, acentos e espaços repetidos)
+function limpaEtq(n){ return String(n || '').replace(/\s+/g, ' ').trim(); }
+function chaveEtq(n){ return limpaEtq(n).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''); }
+function etiquetaIgual(lista, nome, idAtual){ const k = chaveEtq(nome); return k ? (lista || []).find(e => e.id !== idAtual && chaveEtq(e.nome) === k) || null : null; }
