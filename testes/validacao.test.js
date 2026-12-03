@@ -61,3 +61,14 @@ test('cliente com o mesmo CPF é encontrado, mesmo com pontuação diferente', (
   assert.equal(clienteComDoc(lista, '', null), null, 'sem documento não bloqueia');
   assert.equal(clienteComDoc(lista, gerarCpf('987654321'), null), null);
 });
+
+test('processo com o mesmo número é encontrado, inclusive como número vinculado', () => {
+  const vf = f('processoComNumero');
+  const lista = [{ id: 'p1', numero: '5000001-11.2026.8.13.0433', numeros_vinculados: ['1000002-22.2026.8.13.0000 | agravo'] }, { id: 'p2', numero: null, numeros_vinculados: [] }];
+  assert.equal(vf(lista, '50000011120268130433', null)?.processo.id, 'p1');
+  assert.equal(vf(lista, '5000001-11.2026.8.13.0433', null)?.vinculado, false);
+  assert.equal(vf(lista, '1000002-22.2026.8.13.0000', null)?.vinculado, true);
+  assert.equal(vf(lista, '5000001-11.2026.8.13.0433', 'p1'), null, 'o próprio processo em edição não conta');
+  assert.equal(vf(lista, '', null), null, 'sem número não bloqueia');
+  assert.equal(vf(lista, '5000009-99.2026.8.13.0433', null), null);
+});
