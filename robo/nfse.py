@@ -171,6 +171,47 @@ def processar():
     return out
 
 
+def cancelar():
+    """Registra o evento de cancelamento (e101101) da NFS-e indicada em NFSE_CHAVE."""
+    amb = env("NFSE_AMBIENTE", "restrita")
+    chave_nfse = re.sub(r"\D", "", env("NFSE_CHAVE", ""))
+    codigo = env("NFSE_CANC_CODIGO", "1")
+    motivo = (env("NFSE_CANC_MOTIVO", "") or "").strip()[:255]
+    if len(chave_nfse) != 50:
+        return {"ok": False, "erro": "Chave de acesso inválida."}
+    if codigo not in ("1", "2", "9"):
+        return {"ok": False, "erro": "Código de motivo inválido."}
+    if len(motivo) < 15:
+        return {"ok": False, "erro": "A justificativa precisa ter pelo menos 15 caracteres."}
+    chave, cert, extras, cnpj = carregar_certificado()
+    id_evt = "PRE" + chave_nfse + "101101"
+    agora = datetime.now(timezone(timedelta(hours=-3))) - timedelta(minutes=1)
+    raiz = etree.Element(f"{{{NS}}}pedRegEvento", nsmap={None: NS}, versao="1.01")
+    inf = sub(raiz, "infPedReg"); inf.set("Id", id_evt)
+    sub(inf, "tpAmb", "2" if amb == "restrita" else "1")
+    sub(inf, "verAplic", VER_APLIC)
+    sub(inf, "dhEvento", agora.strftime("%Y-%m-%dT%H:%M:%S-03:00"))
+    sub(inf, "CNPJAutor", cnpj)
+    sub(inf, "chNFSe", chave_nfse)
+    ev = sub(inf, "e101101")
+    sub(ev, "xDesc", "Cancelamento de NFS-e")
+    sub(ev, "cMotivo", codigo)
+    sub(ev, "xMotivo", motivo)
+    xml = assinar(raiz, id_evt, chave, cert)
+    with tempfile.TemporaryDirectory() as d, _cliente(chave, cert, extras, d) as cli:
+        corpo = {"pedidoRegistroEventoXmlGZipB64": base64.b64encode(gzip.compress(xml)).decode()}
+        r = cli.post(URLS[amb] + "/nfse/" + chave_nfse + "/eventos", json=corpo)
+        j = _json(r)
+    if r.status_code in (200, 201) and not (isinstance(j, dict) and (j.get("erro") or j.get("erros"))):
+        return {"ok": True, "http": r.status_code}
+    erros = (j.get("erros") or j.get("erro")) if isinstance(j, dict) else None
+    if isinstance(erros, list):
+        txt = "; ".join(f"{e.get('Codigo') or e.get('codigo')}: {e.get('Descricao') or e.get('descricao')}" + (f" ({e.get('Complemento') or e.get('complemento')})" if (e.get('Complemento') or e.get('complemento')) else "") for e in erros)
+    else:
+        txt = json.dumps(j, ensure_ascii=False)[:1500]
+    return {"ok": False, "http": r.status_code, "erro": txt}
+
+
 def main():
     out = processar()
     resumo = {k: v for k, v in out.items() if k != "nfse_xml"}
