@@ -114,26 +114,28 @@ def assinar(raiz, id_dps, chave, cert):
     return etree.tostring(assinado, encoding="utf-8", xml_declaration=True)
 
 
-def assinar_sha1(raiz, id_ref, chave, cert):
-    """Assinatura XMLDSig enveloped com rsa-sha1 e C14N 1.0 (formato exigido pela Sefin para eventos)."""
+def assinar_evento(raiz, id_ref, chave, cert):
+    """Assinatura XMLDSig enveloped com rsa-sha256 e C14N 1.0 inclusiva (usada nos eventos)."""
     import hashlib
     from cryptography.hazmat.primitives import hashes
     from cryptography.hazmat.primitives.asymmetric import padding
     DS = "http://www.w3.org/2000/09/xmldsig#"
     C14N = "http://www.w3.org/TR/2001/REC-xml-c14n-20010315"
+    # c14n feita sobre cópia isolada: o lxml às vezes insere xmlns="" ao canonicalizar um nó interno
+    c14n = lambda el: etree.tostring(etree.fromstring(etree.tostring(el)), method="c14n")
     alvo = raiz.find(f".//*[@Id='{id_ref}']")
-    digest = base64.b64encode(hashlib.sha1(etree.tostring(alvo, method="c14n")).digest()).decode()
+    digest = base64.b64encode(hashlib.sha256(c14n(alvo)).digest()).decode()
     sig = etree.SubElement(raiz, f"{{{DS}}}Signature", nsmap={None: DS})
     si = etree.SubElement(sig, f"{{{DS}}}SignedInfo")
     etree.SubElement(si, f"{{{DS}}}CanonicalizationMethod", Algorithm=C14N)
-    etree.SubElement(si, f"{{{DS}}}SignatureMethod", Algorithm=DS + "rsa-sha1")
+    etree.SubElement(si, f"{{{DS}}}SignatureMethod", Algorithm="http://www.w3.org/2001/04/xmldsig-more#rsa-sha256")
     ref = etree.SubElement(si, f"{{{DS}}}Reference", URI="#" + id_ref)
     trs = etree.SubElement(ref, f"{{{DS}}}Transforms")
     etree.SubElement(trs, f"{{{DS}}}Transform", Algorithm=DS + "enveloped-signature")
     etree.SubElement(trs, f"{{{DS}}}Transform", Algorithm=C14N)
-    etree.SubElement(ref, f"{{{DS}}}DigestMethod", Algorithm=DS + "sha1")
+    etree.SubElement(ref, f"{{{DS}}}DigestMethod", Algorithm="http://www.w3.org/2001/04/xmlenc#sha256")
     etree.SubElement(ref, f"{{{DS}}}DigestValue").text = digest
-    valor = chave.sign(etree.tostring(si, method="c14n"), padding.PKCS1v15(), hashes.SHA1())
+    valor = chave.sign(c14n(si), padding.PKCS1v15(), hashes.SHA256())
     etree.SubElement(sig, f"{{{DS}}}SignatureValue").text = base64.b64encode(valor).decode()
     ki = etree.SubElement(sig, f"{{{DS}}}KeyInfo")
     xd = etree.SubElement(ki, f"{{{DS}}}X509Data")
@@ -224,7 +226,7 @@ def cancelar():
     sub(ev, "xDesc", "Cancelamento de NFS-e")
     sub(ev, "cMotivo", codigo)
     sub(ev, "xMotivo", motivo)
-    xml = assinar_sha1(raiz, id_evt, chave, cert)
+    xml = assinar_evento(raiz, id_evt, chave, cert)
     with tempfile.TemporaryDirectory() as d, _cliente(chave, cert, extras, d) as cli:
         corpo = {"pedidoRegistroEventoXmlGZipB64": base64.b64encode(gzip.compress(xml)).decode()}
         r = cli.post(URLS[amb] + "/nfse/" + chave_nfse + "/eventos", json=corpo)
