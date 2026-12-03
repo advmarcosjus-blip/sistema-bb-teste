@@ -19,7 +19,7 @@ function tagsDoModelo(buf){
   });
   return tags;
 }
-const TAGS_CLIENTE = ['nome','nacionalidade','estado_civil','profissao','rg','orgao_rg','cpf','endereco'];
+const TAGS_CLIENTE = ['nome','nacionalidade','estado_civil','profissao','rg','orgao_rg','cpf','endereco','naturalidade','nome_mae','nome_pai'];
 const TAG_ROTULO = {comarca:'Comarca',objeto:'Objeto (ação / serviço)',instancias:'Instâncias',percentual_exito:'Percentual de êxito',entrada:'Entrada',venc_entrada:'Vencimento da entrada',n_parcelas:'Nº de parcelas',valor_parcela:'Valor de cada parcela',venc_parcela1:'Vencimento da 1ª parcela',forma_pagamento:'Forma de pagamento',desconto:'Desconto condicional',numero_contrato:'Nº do contrato',cidade:'Cidade',numero_processo:'Nº do processo',vara:'Juízo / vara',parte_contraria:'Parte contrária'};
 
 /* nº do contrato: ANO.697/SEQ  (ex.: 2026.697/205) · SEQ segue de 1 em 1 a partir do maior já usado (último manual: 204) */
@@ -187,7 +187,7 @@ VIEWS.p_documentos = () => {
     if(precisaRep(cli) && !byId(S.clientes,cli.representante_id)) throw new Error((cli.tipo==='PJ'?'Informe o sócio/representante da empresa':'Informe o representante legal do cliente menor ou incapaz')+' no cadastro do cliente antes de gerar.');
     const p=byId(S.processos,$('#dProc').value), dt=$('#dData').value;
     const temProc=[...document.querySelectorAll('input[name=dDoc]:checked')].some(i=>/procura/i.test(byId(S.modelos,i.value)?.nome||''));
-    const d={objeto_proc:window._objetoProc(temProc), nome:cli.nome,nacionalidade:cli.nacionalidade||'',estado_civil:cli.estado_civil||'',profissao:cli.profissao||'',rg:cli.rg||'',orgao_rg:cli.orgao_rg||'',cpf:cli.documento||'',endereco:cli.endereco||'', qualificacao:qualificacao(cli).split(MARCA).join(''), ...qualPartes(cli), assinatura:assinatura(cli),
+    const d={objeto_proc:window._objetoProc(temProc), nome:cli.nome,nacionalidade:cli.nacionalidade||'',naturalidade:cli.naturalidade||'',nome_mae:cli.nome_mae||'',nome_pai:cli.nome_pai||'',estado_civil:cli.estado_civil||'',profissao:cli.profissao||'',rg:cli.rg||'',orgao_rg:cli.orgao_rg||'',cpf:cli.documento||'',endereco:cli.endereco||'', qualificacao:qualificacao(cli).split(MARCA).join(''), ...qualPartes(cli), assinatura:assinatura(cli),
       cidade:$('#dCid').value.trim(),data_extenso:dataExtenso(dt),numero_processo:p?.numero||'',vara:p?.vara||'',parte_contraria:p?.parte_contraria||''};
     ctrTags.forEach(t=>{ const el=$('#c_'+t); if(el && el.type!=='date' && el.type!=='number') d[t]=el.value.trim(); });
     d.inst_sufixo=instSufixo(d.instancias);
@@ -361,7 +361,7 @@ window.ctrExcluir = id => {
 /* refaz o contrato a partir dos dados salvos, com a qualificação atual do cliente */
 function dadosContrato(k){
   const d=JSON.parse(JSON.stringify(k.dados||{})); const c=byId(S.clientes,k.cliente_id);
-  if(c) Object.assign(d,{nome:c.nome,nacionalidade:c.nacionalidade||'',estado_civil:c.estado_civil||'',profissao:c.profissao||'',rg:c.rg||'',orgao_rg:c.orgao_rg||'',cpf:c.documento||'',endereco:c.endereco||'',qualificacao:qualificacao(c).split(MARCA).join(''),...qualPartes(c),assinatura:assinatura(c)});
+  if(c) Object.assign(d,{nome:c.nome,nacionalidade:c.nacionalidade||'',naturalidade:c.naturalidade||'',nome_mae:c.nome_mae||'',nome_pai:c.nome_pai||'',estado_civil:c.estado_civil||'',profissao:c.profissao||'',rg:c.rg||'',orgao_rg:c.orgao_rg||'',cpf:c.documento||'',endereco:c.endereco||'',qualificacao:qualificacao(c).split(MARCA).join(''),...qualPartes(c),assinatura:assinatura(c)});
   if(!d.numero_contrato) d.numero_contrato=k.numero||'';
   d.inst_sufixo=instSufixo(d.instancias);
   return d;
