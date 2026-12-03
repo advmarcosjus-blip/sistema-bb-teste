@@ -101,7 +101,7 @@ def montar_dps(cnpj, amb):
     trib = sub(val, "trib")
     tm = sub(trib, "tribMun"); sub(tm, "tribISSQN", "1"); sub(tm, "tpRetISSQN", "1")
     # ME/EPP do Simples: informa o percentual aproximado de tributos do Simples (alíquota efetiva do DAS)
-    tt = sub(trib, "totTrib"); sub(tt, "pTotTribSN", f"{Decimal(env('NFSE_PTOTTRIBSN', '4.50')):.2f}")
+    tt = sub(trib, "totTrib"); sub(tt, "pTotTribSN", f"{Decimal(env('NFSE_PTOTTRIBSN', '2.00')):.2f}")
     return raiz, id_dps
 
 
@@ -114,37 +114,67 @@ def assinar(raiz, id_dps, chave, cert):
     return etree.tostring(assinado, encoding="utf-8", xml_declaration=True)
 
 
-def enviar(xml_bytes, chave, cert, extras, amb):
-    with tempfile.TemporaryDirectory() as d:
-        cpath, kpath = os.path.join(d, "c.pem"), os.path.join(d, "k.pem")
-        with open(cpath, "wb") as f:
-            f.write(cert.public_bytes(Encoding.PEM) + b"".join(c.public_bytes(Encoding.PEM) for c in extras))
-        with open(kpath, "wb") as f:
-            f.write(chave.private_bytes(Encoding.PEM, PrivateFormat.PKCS8, NoEncryption()))
-        corpo = {"dpsXmlGZipB64": base64.b64encode(gzip.compress(xml_bytes)).decode()}
-        with httpx.Client(cert=(cpath, kpath), timeout=90, http2=False) as cli:
-            r = cli.post(URLS[amb] + "/nfse", json=corpo)
+def _cliente(chave, cert, extras, d):
+    cpath, kpath = os.path.join(d, "c.pem"), os.path.join(d, "k.pem")
+    with open(cpath, "wb") as f:
+        f.write(cert.public_bytes(Encoding.PEM) + b"".join(c.public_bytes(Encoding.PEM) for c in extras))
+    with open(kpath, "wb") as f:
+        f.write(chave.private_bytes(Encoding.PEM, PrivateFormat.PKCS8, NoEncryption()))
+    return httpx.Client(cert=(cpath, kpath), timeout=90, http2=False)
+
+
+def _json(r):
     try:
-        j = r.json()
+        return r.json()
     except Exception:
-        j = {"texto": r.text[:1000]}
-    return r.status_code, j
+        return {"texto": r.text[:1000]}
 
 
-def main():
+def _ler_nfse(j):
+    nx = gzip.decompress(base64.b64decode(j["nfseXmlGZipB64"])).decode("utf-8")
+    m = re.search(r"<nNFSe>(\d+)</nNFSe>", nx)
+    return nx, (m.group(1) if m else None)
+
+
+def processar():
+    """Monta, assina e envia a DPS. Devolve dict com ok, numero, chave, nfse_xml ou erro."""
     amb = env("NFSE_AMBIENTE", "restrita")
     chave, cert, extras, cnpj = carregar_certificado()
     raiz, id_dps = montar_dps(cnpj, amb)
     xml = assinar(raiz, id_dps, chave, cert)
-    status, j = enviar(xml, chave, cert, extras, amb)
-    out = {"ambiente": amb, "idDps": id_dps, "http": status}
-    if isinstance(j, dict) and j.get("nfseXmlGZipB64"):
-        nx = gzip.decompress(base64.b64decode(j["nfseXmlGZipB64"])).decode("utf-8")
-        m = re.search(r"<nNFSe>(\d+)</nNFSe>", nx)
-        out.update({"ok": True, "chave": j.get("chaveAcesso"), "numero": m.group(1) if m else None})
-    else:
-        out.update({"ok": False, "resposta": {k: v for k, v in (j or {}).items() if k != "nfseXmlGZipB64"}})
-    txt = json.dumps(out, ensure_ascii=False, indent=1)
+    out = {"ambiente": amb, "idDps": id_dps}
+    with tempfile.TemporaryDirectory() as d, _cliente(chave, cert, extras, d) as cli:
+        corpo = {"dpsXmlGZipB64": base64.b64encode(gzip.compress(xml)).decode()}
+        r = cli.post(URLS[amb] + "/nfse", json=corpo)
+        j = _json(r)
+        out["http"] = r.status_code
+        if isinstance(j, dict) and j.get("nfseXmlGZipB64"):
+            nx, num = _ler_nfse(j)
+            out.update({"ok": True, "chave": j.get("chaveAcesso"), "numero": num, "nfse_xml": nx})
+            return out
+        # a DPS pode já ter virado nota (ex.: resposta perdida numa tentativa anterior): consulta pelo Id
+        try:
+            r2 = cli.get(URLS[amb] + "/dps/" + id_dps)
+            ch = _json(r2).get("chaveAcesso") if r2.status_code == 200 else None
+            if ch:
+                r3 = cli.get(URLS[amb] + "/nfse/" + ch)
+                j3 = _json(r3)
+                if j3.get("nfseXmlGZipB64"):
+                    nx, num = _ler_nfse(j3)
+                    out.update({"ok": True, "chave": ch, "numero": num, "nfse_xml": nx, "recuperada": True})
+                    return out
+        except Exception:
+            pass
+    erros = j.get("erros") if isinstance(j, dict) else None
+    txt = "; ".join(f"{e.get('Codigo') or e.get('codigo')}: {e.get('Descricao') or e.get('descricao')}" + (f" ({e.get('Complemento')})" if e.get('Complemento') else "") for e in (erros or []))
+    out.update({"ok": False, "erro": txt or json.dumps(j, ensure_ascii=False)[:1500]})
+    return out
+
+
+def main():
+    out = processar()
+    resumo = {k: v for k, v in out.items() if k != "nfse_xml"}
+    txt = json.dumps(resumo, ensure_ascii=False, indent=1)
     print(txt)
     if env("NFSE_SAIDA"):
         with open(env("NFSE_SAIDA"), "w", encoding="utf-8") as f:
