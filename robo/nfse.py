@@ -140,7 +140,7 @@ def assinar_evento(raiz, id_ref, chave, cert):
     ki = etree.SubElement(sig, f"{{{DS}}}KeyInfo")
     xd = etree.SubElement(ki, f"{{{DS}}}X509Data")
     etree.SubElement(xd, f"{{{DS}}}X509Certificate").text = base64.b64encode(cert.public_bytes(Encoding.DER)).decode()
-    return etree.tostring(raiz, encoding="utf-8", xml_declaration=True)
+    return b'<?xml version="1.0" encoding="UTF-8"?>\n' + etree.tostring(raiz, encoding="utf-8")
 
 
 def _cliente(chave, cert, extras, d):
