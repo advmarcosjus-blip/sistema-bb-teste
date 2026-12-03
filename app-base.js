@@ -53,6 +53,7 @@ const NAV = [
   {sep:'Escritório', only:'escritorio'},
   {id:'honorarios', t:'Honorários', only:'escritorio'},
   {id:'custas', t:'Custas reembolsáveis', only:'escritorio'},
+  {id:'notas', t:'Notas fiscais', only:'escritorio'},
   {id:'socios', t:'Divisão entre sócios', only:'escritorio'},
   {sep:'Gestão'},
   {id:'favorecidos', t:'Favorecidos'},
