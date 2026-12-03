@@ -90,7 +90,58 @@ async function pedirCancelamento(dono: string, body: any) {
   return { id: e.id };
 }
 
+// importação das notas emitidas fora do sistema (portal do governo): o robô lê o Ambiente Nacional
+async function pedirImportacao(dono: string) {
+  const { data: ab } = await admin.from("nfse_importacoes").select("id,created_at").eq("user_id", dono).in("status", ["solicitada", "enviada"]).order("created_at", { ascending: false }).limit(1).maybeSingle();
+  if (ab && Date.now() - Date.parse(ab.created_at) < 10 * 60e3) return { id: ab.id };
+  const { data: row, error } = await admin.from("nfse_importacoes").insert({ user_id: dono, ambiente: AMBIENTE }).select().single();
+  if (error) throw new Error(error.message);
+  const st = await acionarRobo(row.id, "importar");
+  if (st !== 204) {
+    const msg = "Não consegui acionar o robô (GitHub " + st + ").";
+    await admin.from("nfse_importacoes").update({ status: "erro", erro: msg }).eq("id", row.id);
+    throw new Error(msg);
+  }
+  return { id: row.id };
+}
+const tag = (x: string, t: string) => (x.match(new RegExp("<" + t + ">([^<]*)</" + t + ">")) || [])[1] || "";
+async function concluirImportacao(imp: any, body: any) {
+  const agora = new Date().toISOString();
+  if (!body.ok) { await admin.from("nfse_importacoes").update({ status: "erro", erro: String(body.erro || "Erro sem descrição").slice(0, 2000), updated_at: agora }).eq("id", imp.id); return { ok: true }; }
+  const dono = imp.user_id, notas: any[] = Array.isArray(body.notas) ? body.notas : [];
+  const { data: lancs } = await admin.from("lancamentos").select("id,cliente_id,valor,nf_numero").eq("user_id", dono).eq("tipo", "receita").eq("escopo", "escritorio").not("nf_numero", "is", null);
+  const { data: ems } = await admin.from("nfse_emissoes").select("id,lancamento_id,chave,status").eq("user_id", dono).eq("ambiente", imp.ambiente);
+  const conhecidas = new Map((ems || []).filter((x) => x.chave).map((x) => [x.chave, x]));
+  const ocupado = new Set((ems || []).filter((x) => x.status === "emitida").map((x) => x.lancamento_id));
+  let ligadas = 0, ja = 0; const sem: any[] = [];
+  for (const n of notas) {
+    const chave = dig(n.chave), numero = String(parseInt(dig(n.numero)) || ""), xml = String(n.xml || "");
+    if (chave.length !== 50 || !numero || !xml) continue;
+    const toma = (xml.match(/<toma>([\s\S]*?)<\/toma>/) || [])[1] || "";
+    const info = { numero, chave, tomador: tag(toma, "xNome"), valor: Number(tag(xml, "vServ")) || null, competencia: tag(xml, "dCompet") || null, cancelada: !!n.cancelada };
+    const ex = conhecidas.get(chave);
+    if (ex) { ja++; if (n.cancelada) await admin.from("nfse_emissoes").update({ cancel_status: "cancelada" }).eq("id", ex.id).neq("cancel_status", "cancelada"); continue; }
+    const l = (lancs || []).find((x) => String(parseInt(dig(x.nf_numero)) || "") === numero && !ocupado.has(x.id));
+    if (!l) { sem.push(info); continue; }
+    const { error } = await admin.from("nfse_emissoes").insert({ user_id: dono, lancamento_id: l.id, cliente_id: l.cliente_id, ambiente: imp.ambiente, serie: 0, ndps: Number(numero),
+      valor: info.valor ?? l.valor, descricao: (tag(xml, "xDescServ") || "Serviço").slice(0, 2000), competencia: info.competencia || agora.slice(0, 10),
+      toma_doc: tag(toma, "CPF") || tag(toma, "CNPJ") || null, toma_nome: info.tomador || null, status: "emitida", numero, chave, nfse_xml: xml, origem: "importada",
+      ...(n.cancelada ? { cancel_status: "cancelada" } : {}) });
+    if (error) { sem.push({ ...info, erro: error.message.slice(0, 200) }); continue; }
+    ocupado.add(l.id); ligadas++;
+  }
+  sem.sort((a, b) => Number(b.numero) - Number(a.numero));
+  await admin.from("nfse_importacoes").update({ status: "concluida", resultado: { lidas: notas.length, ligadas, ja, sem: sem.slice(0, 300) }, updated_at: agora }).eq("id", imp.id);
+  return { ok: true };
+}
+
 async function dados(body: any) {
+  if (body.op === "importar") {
+    const { data: imp } = await admin.from("nfse_importacoes").select("*").eq("id", body.id).maybeSingle();
+    if (!imp || imp.status !== "solicitada" || Date.now() - Date.parse(imp.created_at) > 30 * 60e3) throw new Error("Importação inexistente, já processada ou expirada.");
+    await admin.from("nfse_importacoes").update({ status: "enviada", updated_at: new Date().toISOString() }).eq("id", imp.id);
+    return { ambiente: imp.ambiente };
+  }
   const { data: e } = await admin.from("nfse_emissoes").select("*").eq("id", body.id).maybeSingle();
   if (body.op === "cancelar") {
     if (!e || e.status !== "emitida" || e.cancel_status !== "solicitado" || Date.now() - Date.parse(e.cancel_pedido_em) > 30 * 60e3) throw new Error("Cancelamento inexistente, já processado ou expirado.");
@@ -103,6 +154,11 @@ async function dados(body: any) {
 }
 
 async function resultado(body: any) {
+  if (body.op === "importar") {
+    const { data: imp } = await admin.from("nfse_importacoes").select("*").eq("id", body.id).maybeSingle();
+    if (!imp || imp.status !== "enviada") throw new Error("Importação não está aguardando resultado.");
+    return await concluirImportacao(imp, body);
+  }
   const { data: e } = await admin.from("nfse_emissoes").select("*").eq("id", body.id).maybeSingle();
   if (body.op === "cancelar") {
     if (!e || e.cancel_status !== "enviado") throw new Error("Cancelamento não está aguardando resultado.");
@@ -126,6 +182,7 @@ Deno.serve(async (req) => {
     const body = await req.json().catch(() => ({}));
     if (body.acao === "emitir") return json(await emitir(await donoDaSessao(req), body));
     if (body.acao === "cancelar") return json(await pedirCancelamento(await donoDaSessao(req), body));
+    if (body.acao === "importar") return json(await pedirImportacao(await donoDaSessao(req)));
     if (body.acao === "dados" || body.acao === "resultado") {
       try { await validarRobo(req); } catch { return json({ erro: "Robô não autorizado." }, 401); }
       return json(body.acao === "dados" ? await dados(body) : await resultado(body));
