@@ -287,7 +287,9 @@ window.formCliente = id => {
     linhas.forEach(li=>{ const ex=P.find(p=>p.numero===li.numero); if(ex){ manter.push(ex.id); if(ex.descricao!==li.descricao){ sb.from('processos').update({descricao:li.descricao}).eq('id',ex.id).then(()=>{}); ex.descricao=li.descricao; } } else novos.push({...li,cliente_id:cid}); });
     const remover=P.filter(p=>!manter.includes(p.id)).map(p=>p.id);
     if(remover.length){ await q(sb.from('processos').delete().in('id',remover)); S.processos=S.processos.filter(p=>!remover.includes(p.id)); }
-    if(novos.length){ const d=await q(sb.from('processos').insert(novos).select()); S.processos.push(...d); }
+    const repetidos=novos.filter(n=>processoComNumero(S.processos,n.numero,null)); if(repetidos.length){ toast('Já cadastrado, não incluído: '+repetidos.map(n=>n.numero).join(', ')); }
+    const incluir=novos.filter(n=>!repetidos.includes(n));
+    if(incluir.length){ const d=await q(sb.from('processos').insert(incluir).select()); S.processos.push(...d); }
     S.clientes.sort((a,b)=>a.nome.localeCompare(b.nome)); fecharModal(); render();
   };
   if(id) $('#cDel').onclick=()=>confirmar('Excluir este cliente e seus processos? Os lançamentos continuam, sem o vínculo.',async()=>{ await q(sb.from('clientes').delete().eq('id',id)); S.clientes=S.clientes.filter(x=>x.id!==id); S.processos=S.processos.filter(p=>p.cliente_id!==id); S.lanc.forEach(l=>{ if(l.cliente_id===id){l.cliente_id=null;l.processo_id=null;} }); render(); });
