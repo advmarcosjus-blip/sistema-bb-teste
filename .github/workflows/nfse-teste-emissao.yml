@@ -1,0 +1,30 @@
+# Emissão de TESTE na produção restrita da NFS-e Nacional (nota sem valor fiscal). Só roda manualmente.
+name: NFS-e teste de emissao (producao restrita)
+on:
+  workflow_dispatch:
+    inputs:
+      ndps:
+        description: "Número da DPS de teste"
+        default: "1"
+      valor:
+        description: "Valor"
+        default: "1.00"
+jobs:
+  emitir:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q signxml cryptography httpx lxml
+      - name: Emitir na producao restrita
+        env:
+          NFSE_PFX_B64: ${{ secrets.NFSE_PFX_B64 }}
+          NFSE_PFX_SENHA: ${{ secrets.NFSE_PFX_SENHA }}
+          NFSE_AMBIENTE: restrita
+          NFSE_SERIE: "1"
+          NFSE_NDPS: ${{ inputs.ndps }}
+          NFSE_VALOR: ${{ inputs.valor }}
+          NFSE_DESCRICAO: "Prestação de serviços advocatícios. Teste de integração do sistema (produção restrita)."
+        run: python robo/nfse.py
