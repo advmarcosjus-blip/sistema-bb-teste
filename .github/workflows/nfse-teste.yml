@@ -1,0 +1,24 @@
+# Teste de leitura na Sefin Nacional (produção restrita da NFS-e) com o certificado A1 do escritório.
+# Não emite nota. Roda só quando acionado manualmente. Não imprime certificado nem senha.
+name: NFS-e teste de conexao
+on: workflow_dispatch
+jobs:
+  teste:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Consulta de leitura na Sefin (producao restrita)
+        env:
+          B64: ${{ secrets.NFSE_PFX_B64 }}
+          SENHA: ${{ secrets.NFSE_PFX_SENHA }}
+        run: |
+          set +e
+          D="$RUNNER_TEMP"
+          printf '%s' "$B64" | tr -d '\r\n ' | base64 -d > "$D/c.pfx"
+          openssl pkcs12 -in "$D/c.pfx" -nodes -passin env:SENHA -out "$D/c.pem" 2>/dev/null || openssl pkcs12 -legacy -in "$D/c.pfx" -nodes -passin env:SENHA -out "$D/c.pem"
+          openssl x509 -in "$D/c.pem" -noout -subject -enddate
+          for u in "https://sefin.producaorestrita.nfse.gov.br/SefinNacional/parametros_municipais/3121605/convenio" "https://sefin.producaorestrita.nfse.gov.br/SefinNacional/nfse/00000000000000000000000000000000000000000000000000"; do
+            echo "== $u"
+            curl -sS --http1.1 --max-time 60 --cert "$D/c.pem" -o "$D/r.txt" -w "HTTP %{http_code}\n" "$u"
+            head -c 400 "$D/r.txt"; echo
+          done
+          rm -f "$D/c.pfx" "$D/c.pem" "$D/r.txt"
