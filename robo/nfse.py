@@ -71,7 +71,8 @@ def montar_dps(cnpj, amb):
     sub(inf, "nDPS", ndps)
     sub(inf, "dCompet", compet)
     sub(inf, "tpEmit", "1")
-    sub(inf, "finNFSe", "0")        # finalidade: NFS-e regular
+    if amb == "restrita":           # leiaute novo (NT 009), já exigido na produção restrita
+        sub(inf, "finNFSe", "0")    # finalidade: NFS-e regular
     sub(inf, "cLocEmi", COD_MUN)
 
     prest = sub(inf, "prest")
@@ -87,6 +88,8 @@ def montar_dps(cnpj, amb):
         toma = sub(inf, "toma")
         sub(toma, "CPF" if len(doc) == 11 else "CNPJ", doc)
         sub(toma, "xNome", nome[:300])
+    if amb == "restrita":
+        sub(inf, "indDest", "0")    # destinatário é o próprio tomador
 
     serv = sub(inf, "serv")
     loc = sub(serv, "locPrest"); sub(loc, "cLocPrestacao", COD_MUN)
