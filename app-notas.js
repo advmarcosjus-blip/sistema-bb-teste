@@ -1,6 +1,8 @@
 /* ---------- NOTAS FISCAIS ---------- */
 // Reúne as notas emitidas (pelo sistema ou informadas à mão) e as receitas que ainda esperam nota.
-const NF = { sit:'todas', per:'mes', busca:'' };
+const NF_PADRAO = { preset:'mes', de:'', ate:'', sit:'todas', origem:'', clis:[], procs:[], cats:[], nat:'', vmin:'', vmax:'', busca:'', ordem:'data_desc' };
+const NF = JSON.parse(JSON.stringify(NF_PADRAO));
+FILTROS.notas = NF; VIEW_DO.notas = 'notasPintar';   // usa os mesmos componentes de filtro dos relatórios
 let nfEmis = []; // emissões feitas pelo sistema (tabela nfse_emissoes)
 
 VIEWS.notas = async () => {
@@ -9,6 +11,7 @@ VIEWS.notas = async () => {
   nfEmis = data || [];
   if(S.view==='notas') pintarNotas();
 };
+VIEWS.notasPintar = () => pintarNotas();
 
 function linhasNotas(){
   const emisDe = id => nfEmis.find(e=>e.lancamento_id===id);
@@ -18,28 +21,63 @@ function linhasNotas(){
     const e = emisDe(l.id), canc = e && e.cancel_status==='cancelada';
     if(l.nf_emitida || e){
       linhas.push({ l, e, sit: canc?'cancelada':'emitida', numero: (e&&e.numero) || l.nf_numero || '',
+        origem: e ? (e.ambiente==='restrita'?'teste':'sistema') : 'fora',
         data: e ? (e.created_at||'').slice(0,10) : (l.data_pagamento||l.data) });
-      if(canc && nfPendente(l)) linhas.push({ l, sit:'pendente', numero:'', data: l.data_pagamento||l.data });
+      if(canc && nfPendente(l)) linhas.push({ l, sit:'pendente', numero:'', origem:'', data: l.data_pagamento||l.data });
     } else if(nfPendente(l)){
-      linhas.push({ l, sit:'pendente', numero:'', data: l.data_pagamento||l.data });
+      linhas.push({ l, sit:'pendente', numero:'', origem:'', data: l.data_pagamento||l.data });
     }
   });
   return linhas;
 }
 
-function pintarNotas(){
-  const ano = S.mes.slice(0,4);
-  const noPer = d => NF.per==='tudo' || (d && (NF.per==='mes' ? ym(d)===S.mes : d.slice(0,4)===ano));
-  const todas = linhasNotas().filter(x=>noPer(x.data));
+// aplica todos os filtros, menos a situação (os totais do topo mostram cada situação)
+function notasFiltradas(){
+  const [de, ate] = periodoPreset(NF.preset, NF); NF.de = de; NF.ate = ate;
   const b = NF.busca.trim().toLowerCase();
-  const L = todas.filter(x => (NF.sit==='todas' || x.sit===NF.sit) &&
-    (!b || String(x.numero).toLowerCase().includes(b) || nomeCli(x.l.cliente_id).toLowerCase().includes(b) || (x.l.descricao||'').toLowerCase().includes(b)))
-    .sort((a,c)=> (a.sit==='pendente')-(c.sit==='pendente') || (c.data||'').localeCompare(a.data||'') || (Number(c.numero)||0)-(Number(a.numero)||0));
+  return linhasNotas().filter(x => {
+    const l = x.l;
+    if(!x.data || x.data < de || x.data > ate) return false;
+    if(NF.origem && x.origem !== NF.origem) return false;
+    if(NF.clis.length && !NF.clis.includes(l.cliente_id||'∅')) return false;
+    if(NF.procs.length && !NF.procs.includes(l.processo_id||'∅')) return false;
+    if(NF.cats.length && !NF.cats.includes(l.categoria_id||'∅')) return false;
+    if(NF.nat && (NF.nat==='∅' ? !!l.natureza_honorario : l.natureza_honorario!==NF.nat)) return false;
+    if(NF.vmin!=='' && Number(l.valor) < Number(NF.vmin)) return false;
+    if(NF.vmax!=='' && Number(l.valor) > Number(NF.vmax)) return false;
+    if(b && !(String(x.numero)+' '+nomeCli(l.cliente_id)+' '+(l.descricao||'')+' '+(l.obs||'')+' '+(byId(S.processos,l.processo_id)?.numero||'')).toLowerCase().includes(b)) return false;
+    return true;
+  });
+}
+function ordenarNotas(L){
+  const o = NF.ordem, num = x => Number(String(x.numero).replace(/\D/g,''))||0;
+  return L.sort((a,c)=> o==='valor' ? Number(c.l.valor)-Number(a.l.valor)
+    : o==='numero' ? (a.sit==='pendente')-(c.sit==='pendente') || num(c)-num(a)
+    : o==='cliente' ? nomeCli(a.l.cliente_id).localeCompare(nomeCli(c.l.cliente_id),'pt-BR')
+    : o==='data' ? (a.data||'').localeCompare(c.data||'')
+    : (c.data||'').localeCompare(a.data||'') || num(c)-num(a));
+}
+function nFiltrosNotas(){ let n=0;
+  ['origem','nat','vmin','vmax','busca'].forEach(k=>{ if(NF[k]!==NF_PADRAO[k]) n++; });
+  ['clis','procs','cats'].forEach(k=>{ if(NF[k].length) n++; });
+  if(NF.preset!==NF_PADRAO.preset) n++; return n; }
+window.notasLimpar = () => { Object.assign(NF, JSON.parse(JSON.stringify(NF_PADRAO))); render(); };
+
+const NF_SIT = {emitida:'Emitida', pendente:'Pendente', cancelada:'Cancelada'};
+const NF_ORIG = {sistema:'Emitida pelo sistema', fora:'Emitida fora do sistema', teste:'Nota de teste'};
+
+function pintarNotas(){
+  const todas = notasFiltradas();
+  const L = ordenarNotas(todas.filter(x => NF.sit==='todas' || x.sit===NF.sit));
   const soma = s => todas.filter(x=>x.sit===s).reduce((t,x)=>t+Number(x.l.valor),0);
   const qtd = s => todas.filter(x=>x.sit===s).length;
-  const temCanc = qtd('cancelada')>0;
-  const perTxt = NF.per==='mes' ? 'no mês' : NF.per==='ano' ? 'em '+ano : 'no total';
-  const segBtn = (grupo,v,t) => `<button class="${NF[grupo]===v?'on':''}" onclick="NF.${grupo}='${v}';pintarNotas()">${t}</button>`;
+  const temCanc = qtd('cancelada')>0 || NF.sit==='cancelada';
+  const perTxt = `de ${fdata(NF.de)} a ${fdata(NF.ate)}`;
+  const sel = (k,opts,vazio) => `<select onchange="relSet('${k}',this.value,'notas')">${vazio?`<option value="">${vazio}</option>`:''}${opts.map(([v,t])=>`<option value="${v}" ${NF[k]===v?'selected':''}>${t}</option>`).join('')}</select>`;
+  const clisOpt = S.clientes.map(c=>[c.id,nomeCliExib(c)]).sort((a,b)=>a[1].localeCompare(b[1],'pt-BR')).concat([['∅','Sem cliente']]);
+  const procsOpt = S.processos.map(p=>[p.id,(p.numero||'sem número')+' · '+nomeCli(p.cliente_id)]).sort((a,b)=>a[1].localeCompare(b[1])).concat([['∅','Sem processo']]);
+  const catsOpt = S.categorias.filter(c=>c.escopo==='escritorio' && c.tipo==='receita').sort(porNome).map(c=>[c.id,c.nome]).concat([['∅','Sem categoria']]);
+  const segSit = (v,t) => `<button class="${NF.sit===v?'on':''}" onclick="NF.sit='${v}';pintarNotas()">${t}</button>`;
   const pill = x => x.sit==='emitida' ? '<span class="pill ok">Emitida</span>' : x.sit==='cancelada' ? '<span class="pill late">Cancelada</span>' : '<span class="pill" style="background:#fff4e0;color:#9a5b00">Pendente</span>';
   const acoes = x => {
     const l = x.l, bts = [];
@@ -48,24 +86,53 @@ function pintarNotas(){
     bts.push(`<button class="btn sm" onclick="formLanc('${l.id}')">Lançamento</button>`);
     return bts.join(' ');
   };
-  const origem = x => x.sit==='pendente' ? '' : x.e ? (x.e.ambiente==='restrita' ? ' <span class="pill neu" title="Nota de teste do governo, sem valor">teste</span>' : '') : ' <span class="muted" style="font-size:11px" title="Número informado no lançamento; a nota foi emitida fora do sistema">emitida fora</span>';
+  const origem = x => x.origem==='teste' ? ' <span class="pill neu" title="Nota de teste do governo, sem valor">teste</span>'
+    : x.origem==='fora' ? ' <span class="muted" style="font-size:11px" title="Número informado no lançamento; a nota foi emitida fora do sistema">emitida fora</span>' : '';
 
-  $('#view').innerHTML = `
+  const filtros = caixaFiltros('notas', `<div class="card no-print" style="margin-bottom:14px">
+    <div class="filters" style="margin-bottom:8px">
+      ${sel('preset',[['mes','Mês selecionado'],['mesant','Mês anterior'],['tri','Trimestre'],['sem','Semestre'],['ano','Ano'],['12m','Últimos 12 meses'],['tudo','Todo o período'],['pers','Personalizado']])}
+      <input type="date" value="${NF.de}" onchange="relSet('de',this.value,'notas')" title="De"> <span class="muted">a</span> <input type="date" value="${NF.ate}" onchange="relSet('ate',this.value,'notas')" title="Até">
+      ${sel('origem',Object.entries(NF_ORIG),'Qualquer origem')}
+      ${sel('nat',Object.entries(NAT).map(([v,t])=>[v,'Honorário '+t.toLowerCase()]).concat([['∅','Não é honorário']]),'Honorários: todos')}
+    </div>
+    <div class="filters" style="margin-bottom:8px">
+      ${multiSel('clis','Clientes',clisOpt,'notas')}
+      ${multiSel('procs','Processos',procsOpt,'notas')}
+      ${multiSel('cats','Categorias',catsOpt,'notas')}
+      <span class="muted">Valor de</span><input type="number" step="0.01" min="0" data-fid="vmin-notas" value="${NF.vmin}" placeholder="mín." style="width:95px" onchange="relSet('vmin',this.value,'notas')"><span class="muted">a</span><input type="number" step="0.01" min="0" data-fid="vmax-notas" value="${NF.vmax}" placeholder="máx." style="width:95px" onchange="relSet('vmax',this.value,'notas')">
+    </div>
+    <div class="filters" style="margin-bottom:0">
+      <span class="muted">Ordenar</span>${sel('ordem',[['data_desc','Mais recentes primeiro'],['data','Mais antigas primeiro'],['numero','Nº da nota'],['valor','Maior valor'],['cliente','Cliente (A-Z)']])}
+      <span class="grow"></span>
+      <button class="btn" onclick="notasLimpar()">Limpar filtros</button>
+      <button class="btn" onclick="exportarNotas()">Exportar Excel</button>
+      <button class="btn" onclick="window.print()">PDF / imprimir</button>
+    </div></div>`, nFiltrosNotas());
+
+  $('#view').innerHTML = filtros + `
   <div class="filters">
-    <div class="seg">${segBtn('per','mes','Mês')}${segBtn('per','ano','Ano '+ano)}${segBtn('per','tudo','Tudo')}</div>
-    <div class="seg">${segBtn('sit','todas','Todas')}${segBtn('sit','emitida','Emitidas')}${segBtn('sit','pendente','Pendentes')}${temCanc?segBtn('sit','cancelada','Canceladas'):''}</div>
-    <input id="nfBusca" placeholder="Buscar nº da nota, cliente ou descrição..." style="min-width:260px" value="${esc(NF.busca)}">
+    <div class="seg">${segSit('todas','Todas')}${segSit('emitida','Emitidas')}${segSit('pendente','Pendentes')}${temCanc?segSit('cancelada','Canceladas'):''}</div>
+    <input id="nfBusca" data-fid="busca-notas" placeholder="Buscar nº da nota, cliente, descrição ou processo..." style="min-width:300px" value="${esc(NF.busca)}" oninput="FILTROS.notas.busca=this.value;relAtualizar('notas')">
   </div>
   <div class="grid g3" style="margin-bottom:14px">
-    <div class="card kpi"><div class="lbl">Notas emitidas ${perTxt}</div><div class="val">${brl(soma('emitida'))}</div><div class="sub">${qtd('emitida')} nota(s)</div></div>
-    <div class="card kpi"><div class="lbl">Recebido sem nota ${perTxt}</div><div class="val ${qtd('pendente')?'neg':''}">${brl(soma('pendente'))}</div><div class="sub">${qtd('pendente')} receita(s) declarada(s) aguardando nota</div></div>
-    ${temCanc?`<div class="card kpi"><div class="lbl">Canceladas ${perTxt}</div><div class="val">${brl(soma('cancelada'))}</div><div class="sub">${qtd('cancelada')} nota(s)</div></div>`:''}
+    <div class="card kpi"><div class="lbl">Notas emitidas</div><div class="val">${brl(soma('emitida'))}</div><div class="sub">${qtd('emitida')} nota(s) · ${perTxt}</div></div>
+    <div class="card kpi"><div class="lbl">Recebido sem nota</div><div class="val ${qtd('pendente')?'neg':''}">${brl(soma('pendente'))}</div><div class="sub">${qtd('pendente')} receita(s) declarada(s) aguardando nota</div></div>
+    ${temCanc?`<div class="card kpi"><div class="lbl">Canceladas</div><div class="val">${brl(soma('cancelada'))}</div><div class="sub">${qtd('cancelada')} nota(s)</div></div>`:''}
   </div>
-  <div class="card" style="padding:0"><div class="tbl-wrap"><table><thead><tr><th>Nº da nota</th><th>Data</th><th>Cliente</th><th>Descrição</th><th>Situação</th><th class="num">Valor</th><th></th></tr></thead><tbody>
-  ${L.map(x=>`<tr><td><b>${esc(String(x.numero||'—'))}</b>${origem(x)}</td><td>${fdata(x.data)}</td><td>${esc(nomeCli(x.l.cliente_id))}</td><td>${esc(x.l.descricao||'')}</td><td>${pill(x)}</td><td class="num">${brl(x.l.valor)}</td><td class="num" style="white-space:nowrap">${acoes(x)}</td></tr>`).join('')
-    || `<tr><td colspan="7" class="empty">Nenhuma nota ${NF.sit==='pendente'?'pendente':NF.sit==='cancelada'?'cancelada':NF.sit==='emitida'?'emitida':'nem pendência'} ${perTxt}.</td></tr>`}
+  <div class="card" style="padding:0"><div class="tbl-wrap"><table><thead><tr><th>Nº da nota</th><th>Data</th><th>Cliente</th><th>Descrição</th><th>Situação</th><th class="num">Valor</th><th class="no-print"></th></tr></thead><tbody>
+  ${L.map(x=>`<tr><td><b>${esc(String(x.numero||'—'))}</b>${origem(x)}</td><td>${fdata(x.data)}</td><td>${esc(nomeCli(x.l.cliente_id))}</td><td>${esc(x.l.descricao||'')}</td><td>${pill(x)}</td><td class="num">${brl(x.l.valor)}</td><td class="num no-print" style="white-space:nowrap">${acoes(x)}</td></tr>`).join('')
+    || `<tr><td colspan="7" class="empty">Nada encontrado com esses filtros.</td></tr>`}
+  ${L.length?`<tr><td colspan="5"><b>Total (${L.length})</b></td><td class="num"><b>${brl(L.reduce((t,x)=>t+Number(x.l.valor),0))}</b></td><td class="no-print"></td></tr>`:''}
   </tbody></table></div></div>
   <p class="muted" style="font-size:12px;margin-top:8px">Pendentes: receitas do escritório marcadas como declaradas, já recebidas e sem nota informada. "Emitida fora" indica nota cujo número foi digitado no lançamento.</p>`;
-  const inp = $('#nfBusca');
-  inp.oninput = () => { NF.busca = inp.value; const p = inp.selectionStart; pintarNotas(); const n=$('#nfBusca'); n.focus(); n.setSelectionRange(p,p); };
 }
+
+window.exportarNotas = () => {
+  const L = ordenarNotas(notasFiltradas().filter(x => NF.sit==='todas' || x.sit===NF.sit));
+  const rows = L.map(x=>({ 'Nº da nota': x.numero||'', 'Data': fdata(x.data), 'Cliente': nomeCliPuro(x.l.cliente_id), 'Descrição': x.l.descricao||'',
+    'Processo': byId(S.processos,x.l.processo_id)?.numero||'', 'Situação': NF_SIT[x.sit], 'Origem': NF_ORIG[x.origem]||'', 'Valor': Number(x.l.valor) }));
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), 'Notas fiscais');
+  XLSX.writeFile(wb, `notas-fiscais-${NF.de}-a-${NF.ate}.xlsx`);
+};
