@@ -71,6 +71,7 @@ def montar_dps(cnpj, amb):
     sub(inf, "nDPS", ndps)
     sub(inf, "dCompet", compet)
     sub(inf, "tpEmit", "1")
+    sub(inf, "finNFSe", "0")        # finalidade: NFS-e regular
     sub(inf, "cLocEmi", COD_MUN)
 
     prest = sub(inf, "prest")
