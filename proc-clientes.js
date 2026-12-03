@@ -258,14 +258,13 @@ window.formCliente = (id, aoSalvar) => {
     <label class="f s2"><span>Nome completo</span><input id="kNome" value="${esc(c.nome)}" style="font-weight:700;font-size:15px"></label>
     <label class="f"><span>Apelido / como é conhecido</span><input id="kApel" value="${esc(c.apelido||'')}"></label>
     <label class="f"><span>Nascimento</span><input id="kNasc" type="date" value="${c.nascimento||''}"></label>
-    <label class="f kPF"><span>Naturalidade (cidade)</span><input id="kNat" value="${esc(c.naturalidade||'')}" placeholder="Ex.: Diamantina"></label>
-    <label class="f kPF"><span>UF da naturalidade</span><select id="kNatUf"><option value="">—</option>${UFS.map(u=>`<option ${(c.naturalidade_uf||'')===u?'selected':''}>${u}</option>`).join('')}</select></label>
+    <label class="f kPF"><span>Naturalidade (cidade / UF)</span><div style="display:flex;gap:6px"><input id="kNat" value="${esc(c.naturalidade||'')}" placeholder="Ex.: Diamantina" style="flex:1;min-width:0"><select id="kNatUf" style="width:72px;flex:none" title="UF"><option value="">UF</option>${UFS.map(u=>`<option ${(c.naturalidade_uf||'')===u?'selected':''}>${u}</option>`).join('')}</select></div></label>
     <label class="f s2 kPF"><span>Nome da mãe</span><input id="kMae" value="${esc(c.nome_mae||'')}"></label>
     <label class="f s2 kPF"><span>Nome do pai</span><input id="kPai" value="${esc(c.nome_pai||'')}"></label>
     <label class="f"><span>RG</span><input id="kRg" value="${esc(c.rg||'')}"></label>
     <label class="f"><span>Órgão expedidor</span><input id="kOrg" value="${esc(c.orgao_rg||'')}" placeholder="PCMG"></label>
     <label class="f"><span>Nacionalidade</span><input id="kNac" value="${esc(c.nacionalidade||'')}" list="dlNac"><datalist id="dlNac"><option value="brasileiro"><option value="brasileira"></datalist></label>
-    <label class="f"><span>Estado civil</span><input id="kEc" value="${esc(c.estado_civil||'')}" list="dlEc"><datalist id="dlEc">${ESTADOS_CIVIS.map(e=>`<option value="${e}">`).join('')}</datalist></label>
+    <label class="f"><span>Estado civil</span><select id="kEc"><option value="">—</option>${(ESTADOS_CIVIS.includes(c.estado_civil||'')||!c.estado_civil?ESTADOS_CIVIS:[c.estado_civil,...ESTADOS_CIVIS]).map(e=>`<option ${(c.estado_civil||'')===e?'selected':''}>${esc(e)}</option>`).join('')}</select></label>
     <label class="f s2 kPF kCas"><span>Cônjuge / companheiro(a) cadastrado</span><select id="kConj"><option value="">— nenhum ou não cadastrado —</option>${S.clientes.filter(x=>x.id!==id && (x.tipo||'PF')==='PF').sort((a,b)=>a.nome.localeCompare(b.nome)).map(x=>`<option value="${x.id}" ${c.conjuge_id===x.id?'selected':''}>${esc(x.nome)}</option>`).join('')}</select></label>
     <label class="f s2 kPF kCas"><span>ou nome do cônjuge (se não for cliente)</span><input id="kConjNome" value="${esc(c.conjuge_nome||'')}"></label>
     <label class="f s2 kPF kCas"><span>Regime de bens</span><input id="kRegime" list="dlRegime" value="${esc(c.regime_bens||'')}"><datalist id="dlRegime">${REGIMES_BENS.map(r=>`<option value="${r}">`).join('')}</datalist></label>
