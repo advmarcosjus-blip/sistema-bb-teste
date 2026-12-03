@@ -81,7 +81,7 @@ window.formLanc = (id, pre={}) => {
       const canc=e.cancel_status==='cancelada';
       w.innerHTML=`NFS-e nº <b>${esc(e.numero||'')}</b> ${canc?'<span class="pill late">cancelada</span>':'emitida pelo sistema'}${e.ambiente==='restrita'?' <span class="pill neu">teste</span>':''}
         ${['solicitado','enviado'].includes(e.cancel_status)?' <span class="muted">· cancelamento em andamento</span>':''}${e.cancel_status==='erro'?` <span class="neg" title="${esc(e.cancel_erro||'')}">· cancelamento recusado</span>`:''}
-        <span style="float:right"><button type="button" class="btn sm" onclick="baixarDanfse('${l.id}')">Baixar nota</button>${!canc?` <button type="button" class="btn sm danger" onclick="cancelarNfse('${l.id}')">Cancelar nota</button>`:''}</span>`;
+        <span style="float:right"><button type="button" class="btn sm" onclick="baixarDanfse('${l.id}')">Baixar NF</button>${!canc?` <button type="button" class="btn sm danger" onclick="cancelarNfse('${l.id}')">Cancelar nota</button>`:''}</span>`;
       w.classList.remove('hidden'); });
     if(isEsc) $('#lNf').onchange=()=>{ $('#wNfNum').classList.toggle('hidden',$('#lNf').value!=='sim'); if($('#lNf').value==='sim') $('#lNfNum').focus(); };
   }
