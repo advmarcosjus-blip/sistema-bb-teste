@@ -50,7 +50,7 @@ def main():
         except Exception as e:
             out = {"ok": False, "erro": f"Falha no robô: {type(e).__name__}: {e}"}
         chama("resultado", op=op, ok=bool(out.get("ok")), erro=out.get("erro"))
-        print("Cancelamento", "registrado." if out.get("ok") else "recusado (detalhes no sistema).")
+        print("Cancelamento", "registrado." if out.get("ok") else f"recusado (HTTP {out.get('http')}; detalhes no sistema).")
         return 0 if out.get("ok") else 1
     os.environ.update({
         "NFSE_AMBIENTE": d["ambiente"], "NFSE_SERIE": str(d["serie"]), "NFSE_NDPS": str(d["ndps"]),
