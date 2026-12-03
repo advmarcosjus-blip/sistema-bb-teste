@@ -42,6 +42,15 @@ def main():
 
     op = os.environ.get("NFSE_OP") or "emitir"
     d = chama("dados", op=op)
+    if op == "importar":
+        os.environ["NFSE_AMBIENTE"] = d["ambiente"]
+        try:
+            out = nfse.importar()
+        except Exception as e:
+            out = {"ok": False, "erro": f"Falha no robô: {type(e).__name__}: {e}"}
+        chama("resultado", op=op, ok=bool(out.get("ok")), notas=out.get("notas") or [], erro=out.get("erro"))
+        print("Importação", f"concluída: {len(out.get('notas') or [])} nota(s) lida(s) de {out.get('docs')} documento(s)." if out.get("ok") else "recusada (detalhes no sistema).")
+        return 0 if out.get("ok") else 1
     if op == "cancelar":
         os.environ.update({"NFSE_AMBIENTE": d["ambiente"], "NFSE_CHAVE": d["chave"],
                            "NFSE_CANC_CODIGO": str(d["codigo"]), "NFSE_CANC_MOTIVO": d["motivo"]})
