@@ -252,6 +252,53 @@ def cancelar():
     return {"ok": False, "http": r.status_code, "erro": txt}
 
 
+ADN = {"restrita": "https://adn.producaorestrita.nfse.gov.br/contribuintes",
+       "producao": "https://adn.nfse.gov.br/contribuintes"}
+EVENTOS_CANCELA = ("e101101", "e105102", "e305101", "e105104")  # cancelamento, substituição, ofício, deferido
+
+
+def importar(max_paginas=40):
+    """Lê no Ambiente Nacional (ADN) todas as NFS-e e eventos do CNPJ do certificado.
+    Devolve as notas (número, chave, XML) e quais delas foram canceladas."""
+    amb = env("NFSE_AMBIENTE", "restrita")
+    chave, cert, extras, cnpj = carregar_certificado()
+    notas, canceladas, nsu, docs = {}, set(), int(env("NFSE_NSU", "0")), 0
+    with tempfile.TemporaryDirectory() as d, _cliente(chave, cert, extras, d) as cli:
+        for _ in range(max_paginas):
+            r = cli.get(f"{ADN[amb]}/DFe/{nsu}", params={"cnpjConsulta": cnpj, "lote": "true"})
+            j = _json(r)
+            lote = (j.get("LoteDFe") or j.get("loteDFe")) if isinstance(j, dict) else None
+            if r.status_code not in (200, 404) and not lote:
+                return {"ok": False, "erro": f"ADN HTTP {r.status_code}: " + json.dumps(j, ensure_ascii=False)[:800]}
+            if not lote:
+                break
+            for it in lote:
+                docs += 1
+                nsu = max(nsu, int(it.get("NSU") or it.get("nsu") or 0))
+                arq = it.get("ArquivoXml") or it.get("arquivoXml")
+                if not arq:
+                    continue
+                try:
+                    x = gzip.decompress(base64.b64decode(arq)).decode("utf-8")
+                except Exception:
+                    continue
+                m = re.search(r'<infNFSe[^>]*Id="NFS(\d{50})"', x)
+                if m and "<nNFSe>" in x:
+                    n = re.search(r"<nNFSe>(\d+)</nNFSe>", x).group(1)
+                    notas[m.group(1)] = {"chave": m.group(1), "numero": str(int(n)), "xml": x}
+                    continue
+                c = re.search(r"<chNFSe>(\d{50})</chNFSe>", x)
+                if c and any("<" + e in x for e in EVENTOS_CANCELA):
+                    canceladas.add(c.group(1))
+            st = (j.get("StatusProcessamento") or "") if isinstance(j, dict) else ""
+            if st in ("NenhumDocumentoLocalizado", "Rejeicao"):
+                break
+    for k in canceladas:
+        if k in notas:
+            notas[k]["cancelada"] = True
+    return {"ok": True, "notas": list(notas.values()), "docs": docs, "nsu": nsu}
+
+
 def main():
     out = processar()
     resumo = {k: v for k, v in out.items() if k != "nfse_xml"}
