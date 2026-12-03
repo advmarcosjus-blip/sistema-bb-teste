@@ -186,7 +186,7 @@ def cancelar():
     chave, cert, extras, cnpj = carregar_certificado()
     id_evt = "PRE" + chave_nfse + "101101"
     agora = datetime.now(timezone(timedelta(hours=-3))) - timedelta(minutes=1)
-    raiz = etree.Element(f"{{{NS}}}pedRegEvento", nsmap={None: NS}, versao="1.01")
+    raiz = etree.Element(f"{{{NS}}}pedRegEvento", nsmap={None: NS}, versao="1.00")
     inf = sub(raiz, "infPedReg"); inf.set("Id", id_evt)
     sub(inf, "tpAmb", "2" if amb == "restrita" else "1")
     sub(inf, "verAplic", VER_APLIC)
