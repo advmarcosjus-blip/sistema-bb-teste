@@ -86,3 +86,15 @@ test('apensamento: só um nível, sem apensar a si mesmo', () => {
   assert.match(erroApenso(L, 'E', 'X'), /não encontrado/);
   assert.equal(erroApenso(L, null, 'A'), '');
 });
+
+test('etiqueta repetida é reconhecida mesmo com acento, maiúscula ou espaço diferente', () => {
+  const etiquetaIgual = f('etiquetaIgual'), limpaEtq = f('limpaEtq');
+  const L = [{ id: '1', nome: 'Êxito' }, { id: '2', nome: 'Previdenciário' }];
+  assert.equal(etiquetaIgual(L, 'exito').id, '1');
+  assert.equal(etiquetaIgual(L, '  ÊXITO ').id, '1');
+  assert.equal(etiquetaIgual(L, 'previdenciario').id, '2');
+  assert.equal(etiquetaIgual(L, 'Previdenciário', '2'), null);
+  assert.equal(etiquetaIgual(L, 'Trabalhista'), null);
+  assert.equal(etiquetaIgual(L, '   '), null);
+  assert.equal(limpaEtq('  Urgente   hoje '), 'Urgente hoje');
+});
