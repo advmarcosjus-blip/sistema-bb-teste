@@ -2,7 +2,7 @@
 
 1. Pega um token de identidade do GitHub (OIDC), que o servidor confere.
 2. Busca no servidor os dados da emissão pedida (pelo id).
-3. Emite com nfse.processar() e devolve o resultado ao servidor.
+3. Emite com nfse.processar() (ou cancela com nfse.cancelar()) e devolve o resultado ao servidor.
 Não imprime dados de clientes no log (o log do GitHub pode ser público).
 """
 import os, sys
@@ -40,7 +40,18 @@ def main():
             raise SystemExit(f"Servidor recusou '{acao}': {j.get('erro') or r.status_code}")
         return j
 
-    d = chama("dados")
+    op = os.environ.get("NFSE_OP") or "emitir"
+    d = chama("dados", op=op)
+    if op == "cancelar":
+        os.environ.update({"NFSE_AMBIENTE": d["ambiente"], "NFSE_CHAVE": d["chave"],
+                           "NFSE_CANC_CODIGO": str(d["codigo"]), "NFSE_CANC_MOTIVO": d["motivo"]})
+        try:
+            out = nfse.cancelar()
+        except Exception as e:
+            out = {"ok": False, "erro": f"Falha no robô: {type(e).__name__}: {e}"}
+        chama("resultado", op=op, ok=bool(out.get("ok")), erro=out.get("erro"))
+        print("Cancelamento", "registrado." if out.get("ok") else "recusado (detalhes no sistema).")
+        return 0 if out.get("ok") else 1
     os.environ.update({
         "NFSE_AMBIENTE": d["ambiente"], "NFSE_SERIE": str(d["serie"]), "NFSE_NDPS": str(d["ndps"]),
         "NFSE_VALOR": str(d["valor"]), "NFSE_DESCRICAO": d["descricao"], "NFSE_COMPETENCIA": d["competencia"],
@@ -50,7 +61,7 @@ def main():
         out = nfse.processar()
     except Exception as e:  # sempre devolve algo ao servidor
         out = {"ok": False, "erro": f"Falha no robô: {type(e).__name__}: {e}"}
-    chama("resultado", ok=bool(out.get("ok")), numero=out.get("numero"), chave=out.get("chave"),
+    chama("resultado", op=op, ok=bool(out.get("ok")), numero=out.get("numero"), chave=out.get("chave"),
           erro=out.get("erro"), nfse_xml=out.get("nfse_xml"))
     print("Emissão", "concluída: NFS-e nº " + str(out.get("numero")) if out.get("ok") else "recusada (detalhes no sistema).")
     return 0 if out.get("ok") else 1
