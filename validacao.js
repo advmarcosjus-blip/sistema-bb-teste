@@ -14,3 +14,8 @@ function cnpjValido(v){
 function tipoDoc(v){ const d = soDigitos(v); if (!d) return ''; if (d.length === 11) return cpfValido(d) ? 'cpf' : 'invalido'; if (d.length === 14) return cnpjValido(d) ? 'cnpj' : 'invalido'; return 'invalido'; }
 // outro cliente com o mesmo CPF/CNPJ (ignora o próprio cadastro em edição)
 function clienteComDoc(lista, v, idAtual){ const d = soDigitos(v); return d ? (lista || []).find(c => c.id !== idAtual && soDigitos(c.documento) === d) || null : null; }
+// processo já cadastrado com o mesmo número (principal ou vinculado a outro processo); ignora o próprio em edição
+function processoComNumero(lista, numero, idAtual){ const d = soDigitos(numero); if (!d) return null;
+  const outros = (lista || []).filter(p => p.id !== idAtual);
+  const p = outros.find(x => soDigitos(String(x.numero || '').split('|')[0]) === d); if (p) return { processo: p, vinculado: false };
+  const v = outros.find(x => (x.numeros_vinculados || []).some(n => soDigitos(String(n).split('|')[0]) === d)); return v ? { processo: v, vinculado: true } : null; }
