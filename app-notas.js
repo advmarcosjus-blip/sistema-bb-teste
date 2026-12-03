@@ -82,7 +82,7 @@ function pintarNotas(){
   const acoes = x => {
     const l = x.l, bts = [];
     if(x.e && x.e.nfse_xml) bts.push(`<button class="btn sm" onclick="baixarDanfse('${l.id}')">Baixar NF</button>`);
-    else if(x.origem==='fora') bts.push(`<span class="muted" style="font-size:11px;margin-right:4px" title="Esta nota foi emitida no portal do governo; o sistema só tem o número digitado no lançamento, não o arquivo da nota.">sem arquivo</span>`);
+    else if(x.origem==='fora') bts.push(`<span class="muted" style="font-size:11px;margin-right:4px" title="Nota emitida no portal do governo. Use o botão Buscar notas do portal para trazer o arquivo dela.">sem arquivo</span>`);
     if(x.sit==='pendente' && ehDono()) bts.push(`<button class="btn sm pri" onclick="emitirNfse('${l.id}')">Emitir</button>`);
     bts.push(`<button class="btn sm" onclick="formLanc('${l.id}')">Lançamento</button>`);
     return bts.join(' ');
@@ -115,6 +115,7 @@ function pintarNotas(){
   <div class="filters">
     <div class="seg">${segSit('todas','Todas')}${segSit('emitida','Emitidas')}${segSit('pendente','Pendentes')}${temCanc?segSit('cancelada','Canceladas'):''}</div>
     <input id="nfBusca" data-fid="busca-notas" placeholder="Buscar nº da nota, cliente, descrição ou processo..." style="min-width:300px" value="${esc(NF.busca)}" oninput="FILTROS.notas.busca=this.value;relAtualizar('notas')">
+    <span class="grow"></span>${ehDono()?'<button class="btn no-print" onclick="importarNotas()" title="Traz do Ambiente Nacional as notas emitidas no portal do governo e liga cada uma ao lançamento com o mesmo número">Buscar notas do portal</button>':''}
   </div>
   <div class="grid g3" style="margin-bottom:14px">
     <div class="card kpi"><div class="lbl">Notas emitidas</div><div class="val">${brl(soma('emitida'))}</div><div class="sub">${qtd('emitida')} nota(s) · ${perTxt}</div></div>
@@ -136,4 +137,35 @@ window.exportarNotas = () => {
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), 'Notas fiscais');
   XLSX.writeFile(wb, `notas-fiscais-${NF.de}-a-${NF.ate}.xlsx`);
+};
+
+// busca no Ambiente Nacional as notas emitidas fora do sistema e liga ao lançamento pelo número da nota
+window.importarNotas = async () => {
+  abrirModal(`<h3>Buscar notas do portal</h3>
+  <p class="muted" style="font-size:13px">O robô consulta o Ambiente Nacional da NFS-e com o certificado do escritório e traz as notas emitidas pelo CNPJ. Cada nota é ligada ao lançamento que tem o mesmo número de NF.</p>
+  <div id="niProg" class="muted" style="font-size:13px">Pedindo a busca...</div><div class="err" id="niErr"></div><div id="niRes"></div>
+  <div class="modal-actions"><button class="btn" id="niFechar">Fechar</button></div>`);
+  $('#niFechar').onclick = () => { fecharModal(); if(S.view==='notas') VIEWS.notas(); };
+  let id;
+  try { id = (await chamaNfse({acao:'importar'})).id; }
+  catch(err){ $('#niErr').textContent = err.message; $('#niProg').textContent=''; return; }
+  const t0 = Date.now();
+  while(Date.now()-t0 < 240000){
+    await new Promise(ok=>setTimeout(ok,4000)); if(!$('#niProg')) return;
+    $('#niProg').textContent = `Buscando... ${Math.round((Date.now()-t0)/1000)}s`;
+    const { data:x } = await sb.from('nfse_importacoes').select('status,erro,resultado').eq('id',id).maybeSingle();
+    if(x?.status==='erro'){ $('#niErr').textContent = 'A busca falhou: '+(x.erro||'erro sem descrição'); $('#niProg').textContent=''; return; }
+    if(x?.status==='concluida'){
+      const r = x.resultado||{}, sem = r.sem||[];
+      $('#niProg').textContent = '';
+      $('#niRes').innerHTML = `<div class="card" style="margin:8px 0;padding:10px 12px;font-size:13px">
+        <b>${r.lidas||0}</b> nota(s) encontrada(s) no Ambiente Nacional · <b>${r.ligadas||0}</b> ligada(s) agora a lançamentos · ${r.ja||0} já estavam no sistema</div>
+        ${sem.length?`<p style="font-size:13px;margin:10px 0 6px"><b>${sem.length} nota(s) sem lançamento correspondente</b> <span class="muted">(nenhum lançamento com esse nº de NF). Para ligar, informe o número no lançamento e busque de novo.</span></p>
+        <div class="tbl-wrap" style="max-height:40vh"><table><thead><tr><th>Nº</th><th>Competência</th><th>Tomador</th><th class="num">Valor</th><th></th></tr></thead><tbody>
+        ${sem.map(n=>`<tr><td><b>${esc(n.numero)}</b></td><td>${fdata(n.competencia)}</td><td>${esc(n.tomador||'')}</td><td class="num">${n.valor!=null?brl(n.valor):''}</td><td>${n.cancelada?'<span class="pill late">cancelada</span>':''}${n.erro?` <span class="neg" title="${esc(n.erro)}">erro</span>`:''}</td></tr>`).join('')}
+        </tbody></table></div>`:''}`;
+      return;
+    }
+  }
+  $('#niProg').textContent = 'O robô ainda não respondeu. Tente abrir a aba de novo em alguns minutos.';
 };
