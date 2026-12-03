@@ -11,6 +11,7 @@ Variáveis:
   NFSE_VALOR, NFSE_DESCRICAO     valor do serviço e texto da descrição
   NFSE_TOMA_DOC, NFSE_TOMA_NOME  CPF/CNPJ e nome do tomador (opcionais)
   NFSE_COMPETENCIA               AAAA-MM-DD (opcional; padrão: hoje)
+  NFSE_PTOTTRIBSN                % aproximado de tributos do Simples (alíquota efetiva)
 Saída: JSON em stdout e no arquivo indicado por NFSE_SAIDA (se houver).
 """
 import base64, gzip, json, os, re, sys, tempfile
@@ -99,7 +100,8 @@ def montar_dps(cnpj, amb):
     vsp = sub(val, "vServPrest"); sub(vsp, "vServ", f"{valor:.2f}")
     trib = sub(val, "trib")
     tm = sub(trib, "tribMun"); sub(tm, "tribISSQN", "1"); sub(tm, "tpRetISSQN", "1")
-    tt = sub(trib, "totTrib"); sub(tt, "indTotTrib", "0")
+    # ME/EPP do Simples: informa o percentual aproximado de tributos do Simples (alíquota efetiva do DAS)
+    tt = sub(trib, "totTrib"); sub(tt, "pTotTribSN", f"{Decimal(env('NFSE_PTOTTRIBSN', '4.50')):.2f}")
     return raiz, id_dps
 
 
