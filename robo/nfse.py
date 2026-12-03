@@ -231,6 +231,15 @@ def cancelar():
         corpo = {"pedidoRegistroEventoXmlGZipB64": base64.b64encode(gzip.compress(xml)).decode()}
         r = cli.post(URLS[amb] + "/nfse/" + chave_nfse + "/eventos", json=corpo)
         j = _json(r)
+        if r.status_code >= 500 or (isinstance(j, dict) and "E0840" in json.dumps(j)):
+            # a Sefin às vezes registra o evento e mesmo assim responde 500: confere se o cancelamento já consta
+            try:
+                rc = cli.get(URLS[amb] + "/nfse/" + chave_nfse + "/eventos/101101/1")
+                jc = _json(rc)
+                if rc.status_code == 200 and isinstance(jc, dict) and jc.get("eventos"):
+                    return {"ok": True, "http": rc.status_code, "confirmado_por_consulta": True}
+            except Exception:
+                pass
     if r.status_code in (200, 201) and not (isinstance(j, dict) and (j.get("erro") or j.get("erros"))):
         return {"ok": True, "http": r.status_code}
     erros = (j.get("erros") or j.get("erro")) if isinstance(j, dict) else None
