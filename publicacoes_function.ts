@@ -49,6 +49,14 @@ async function djen(filtro: string, ini: string, fim: string, pagina: number) {
   return JSON.parse(txt);
 }
 
+// grava várias publicações de uma vez (as que já existem são ignoradas) e devolve os djen_id gravados
+async function gravarLote(lote: any[], erros: string[]) {
+  if (!lote.length) return new Set<number>();
+  const { data, error } = await admin.from("publicacoes").upsert(lote, { onConflict: "user_id,djen_id", ignoreDuplicates: true }).select("djen_id");
+  if (error) { erros.push(error.message); return new Set<number>(); }
+  return new Set((data || []).map((x: any) => Number(x.djen_id)));
+}
+
 // op.de/op.ate: período escolhido; op.escopo: só minhas, outros advogados ou clientes monitorados (busca manual)
 async function buscarDono(dono: string, op: { de?: string | null; ate?: string | null; escopo?: string | null } = {}) {
   const { data: prefs } = await admin.from("preferencias").select("chave,valor").eq("user_id", dono).in("chave", ["oabs_djen", "nomes_djen", "oabs_djen_outros", "nomes_djen_outros", "djen_ultima_busca"]);
@@ -77,6 +85,7 @@ async function buscarDono(dono: string, op: { de?: string | null; ate?: string |
       const ids = itens.map((it: any) => it.id);
       const { data: ja } = ids.length ? await admin.from("publicacoes").select("djen_id").eq("user_id", dono).in("djen_id", ids) : { data: [] };
       const jaSet = new Set((ja || []).map((x: any) => Number(x.djen_id)));
+      const lote: any[] = [], msgs: [number, string][] = [];
       for (const it of itens) {
         if (jaSet.has(Number(it.id))) continue;
         const num = it.numeroprocessocommascara || it.numero_processo;
@@ -87,12 +96,12 @@ async function buscarDono(dono: string, op: { de?: string | null; ate?: string |
         const fim = pz ? calcPrazo(it.data_disponibilizacao, pz, corr).fim : null;
         const cli = proc ? nomeCli(proc.cliente_id) : "";
         const pub = { user_id: dono, djen_id: it.id, data_disp: it.data_disponibilizacao, tribunal: it.siglaTribunal, orgao: it.nomeOrgao, tipo_comunicacao: it.tipoComunicacao, tipo_documento: it.tipoDocumento, classe: it.nomeClasse, numero: num, processo_id: proc?.id || null, texto: it.texto, link: it.link, destinatarios: it.destinatarios || null, oab: o.rot, prazo_dias: pz, prazo_presumido: !pz, prazo_corridos: corr, status: "nova", data_fim: fim, origem: o.meu ? "minha" : "outro" };
-        const { error: e2 } = await admin.from("publicacoes").insert(pub);
-        if (e2) { if (!/duplicate/i.test(e2.message)) erros.push(e2.message); continue; }
+        lote.push(pub);
         const quando = pz ? `prazo de ${pz} dias ${corr ? "corridos" : "úteis"}, vence ${br(fim!)} (a confirmar)` : "prazo não identificado";
-        if (!o.meu) { novosOut++; outros.push(`${o.rot} · ${num} · ${quando}`); continue; }
-        novos++; resumo.push(`${cli || num} · ${quando}`);
+        msgs.push([Number(it.id), o.meu ? `${cli || num} · ${quando}` : `${o.rot} · ${num} · ${quando}`]);
       }
+      const gravados = await gravarLote(lote, erros);
+      for (const [id, m] of msgs) if (gravados.has(id)) { if (o.meu) { novos++; resumo.push(m); } else { novosOut++; outros.push(m); } }
       if (!itens.length) break; pagina++;
     }
   }
@@ -112,6 +121,7 @@ async function buscarDono(dono: string, op: { de?: string | null; ate?: string |
       const ids = itens.map((it: any) => it.id);
       const { data: ja } = ids.length ? await admin.from("publicacoes").select("djen_id").eq("user_id", dono).in("djen_id", ids) : { data: [] };
       const jaSet = new Set((ja || []).map((x: any) => Number(x.djen_id)));
+      const lote: any[] = [], msgs: [number, string][] = [];
       for (const it of itens) {
         if (jaSet.has(Number(it.id))) continue;
         const num = it.numeroprocessocommascara || it.numero_processo;
@@ -120,10 +130,11 @@ async function buscarDono(dono: string, op: { de?: string | null; ate?: string |
         const tipo = it.tipoDocumento || it.tipoComunicacao || "Comunicação";
         const edital = /edital/i.test((it.tipoComunicacao || "") + " " + (it.tipoDocumento || ""));
         const proc = c.proc || procPorNum(num);
-        const { error: e3 } = await admin.from("publicacoes").insert({ user_id: dono, djen_id: it.id, data_disp: it.data_disponibilizacao, tribunal: it.siglaTribunal, orgao: it.nomeOrgao, tipo_comunicacao: it.tipoComunicacao, tipo_documento: it.tipoDocumento, classe: it.nomeClasse, numero: num, processo_id: proc?.id || null, texto: it.texto, link: it.link, destinatarios: it.destinatarios || null, oab: c.rot, prazo_dias: null, prazo_presumido: false, status: "nova", origem: "cliente", cliente_monitorado_id: c.id || null, sem_advogado: semAdv });
-        if (e3) { if (!/duplicate/i.test(e3.message)) erros.push(e3.message); continue; }
-        novosCli++; alertas.push(`${edital ? "EDITAL · " : ""}${semAdv ? "⚠ SEM ADVOGADO · " : ""}${c.nome || c.rot} · ${num} · ${it.siglaTribunal || ""} · ${tipo}`);
+        lote.push({ user_id: dono, djen_id: it.id, data_disp: it.data_disponibilizacao, tribunal: it.siglaTribunal, orgao: it.nomeOrgao, tipo_comunicacao: it.tipoComunicacao, tipo_documento: it.tipoDocumento, classe: it.nomeClasse, numero: num, processo_id: proc?.id || null, texto: it.texto, link: it.link, destinatarios: it.destinatarios || null, oab: c.rot, prazo_dias: null, prazo_presumido: false, status: "nova", origem: "cliente", cliente_monitorado_id: c.id || null, sem_advogado: semAdv });
+        msgs.push([Number(it.id), `${edital ? "EDITAL · " : ""}${semAdv ? "⚠ SEM ADVOGADO · " : ""}${c.nome || c.rot} · ${num} · ${it.siglaTribunal || ""} · ${tipo}`]);
       }
+      const gravados = await gravarLote(lote, erros);
+      for (const [id, m] of msgs) if (gravados.has(id)) { novosCli++; alertas.push(m); }
       if (!itens.length) break; pagina++;
     }
   }
