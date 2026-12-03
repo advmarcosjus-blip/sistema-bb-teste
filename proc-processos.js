@@ -194,8 +194,10 @@ window.formProcesso = (id, pre={}) => {
     $('#xEtqBox').innerHTML = nomes.map(n=>{ const c=corEtq(n), on=etqSel.has(n); return `<button type="button" data-etq="${esc(n)}" style="cursor:pointer;border:1.5px solid ${c};background:${on?c:'#fff'};color:${on?'#fff':c};border-radius:20px;padding:3px 11px;font-size:12.5px;font-weight:600">${on?'✓ ':''}${esc(n)}</button>`; }).join('') || '<span class="muted" style="font-size:12.5px">Nenhuma etiqueta cadastrada. Crie a primeira abaixo.</span>';
     $('#xEtqBox').querySelectorAll('[data-etq]').forEach(b=>b.onclick=()=>{ const n=b.dataset.etq; etqSel.has(n)?etqSel.delete(n):etqSel.add(n); pintaEtq(); }); };
   pintaEtq();
-  $('#xEtqAdd').onclick=async()=>{ const n=$('#xEtqNova').value.trim(); if(!n) return;
-    let ex=(S.etiquetas||[]).find(e=>e.nome.toLowerCase()===n.toLowerCase());
+  $('#xEtqAdd').onclick=async()=>{ const n=limpaEtq($('#xEtqNova').value); if(!n) return;
+    // etiqueta igual (mesmo com acento, maiúscula ou espaço diferente) não é criada de novo: marca a existente
+    let ex=etiquetaIgual(S.etiquetas,n) || [...etqSel].map(x=>({nome:x})).find(e=>chaveEtq(e.nome)===chaveEtq(n));
+    if(ex) toast(`A etiqueta "${ex.nome}" já existe. Ela foi marcada.`);
     if(!ex){ const d=await q(sb.from('etiquetas').insert({nome:n,cor:CORES_ETQ[(S.etiquetas||[]).length%CORES_ETQ.length]}).select()); S.etiquetas.push(d[0]); ex=d[0]; }
     etqSel.add(ex.nome); $('#xEtqNova').value=''; pintaEtq(); };
   $('#xEtqNova').onkeydown=e=>{ if(e.key==='Enter'){ e.preventDefault(); $('#xEtqAdd').click(); } };
