@@ -81,7 +81,8 @@ function pintarNotas(){
   const pill = x => x.sit==='emitida' ? '<span class="pill ok">Emitida</span>' : x.sit==='cancelada' ? '<span class="pill late">Cancelada</span>' : '<span class="pill" style="background:#fff4e0;color:#9a5b00">Pendente</span>';
   const acoes = x => {
     const l = x.l, bts = [];
-    if(x.e && x.e.nfse_xml) bts.push(`<button class="btn sm" onclick="baixarDanfse('${l.id}')">Baixar nota</button>`);
+    if(x.e && x.e.nfse_xml) bts.push(`<button class="btn sm" onclick="baixarDanfse('${l.id}')">Baixar NF</button>`);
+    else if(x.origem==='fora') bts.push(`<span class="muted" style="font-size:11px;margin-right:4px" title="Esta nota foi emitida no portal do governo; o sistema só tem o número digitado no lançamento, não o arquivo da nota.">sem arquivo</span>`);
     if(x.sit==='pendente' && ehDono()) bts.push(`<button class="btn sm pri" onclick="emitirNfse('${l.id}')">Emitir</button>`);
     bts.push(`<button class="btn sm" onclick="formLanc('${l.id}')">Lançamento</button>`);
     return bts.join(' ');
