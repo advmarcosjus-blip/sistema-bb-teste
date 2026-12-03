@@ -208,7 +208,9 @@ def cancelar():
     if isinstance(erros, list):
         txt = "; ".join(f"{e.get('Codigo') or e.get('codigo')}: {e.get('Descricao') or e.get('descricao')}" + (f" ({e.get('Complemento') or e.get('complemento')})" if (e.get('Complemento') or e.get('complemento')) else "") for e in erros)
     else:
-        txt = json.dumps(j, ensure_ascii=False)[:1500]
+        txt = ""
+    if not txt:
+        txt = f"HTTP {r.status_code}: " + json.dumps(j, ensure_ascii=False)[:1500]
     return {"ok": False, "http": r.status_code, "erro": txt}
 
 
