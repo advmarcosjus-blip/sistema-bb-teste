@@ -9,10 +9,7 @@ if(AMB_TESTE){ document.title='[TESTE] '+document.title; addEventListener('DOMCo
 /* ================================================ */
 
 const VEIO_CONVITE = /type=invite/.test(location.hash);
-// o login fica guardado só nesta aba (sessionStorage): fechar o navegador encerra a sessão
-const VEIO_LINK = /access_token|type=(invite|recovery|signup|magiclink)/.test(location.hash);
-try{ Object.keys(localStorage).filter(k=>/^sb-.*-auth-token/.test(k)).forEach(k=>localStorage.removeItem(k)); }catch(e){}
-const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {auth:{storage:window.sessionStorage}});
+const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const brl = v => (Number(v)||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
@@ -99,7 +96,7 @@ $('#lToggle').onclick = e => { e.preventDefault(); modoCadastro=!modoCadastro; $
 })();
 $('#loginForm').onsubmit = async e => {
   e.preventDefault(); $('#lErr').textContent='';
-  const email=$('#lEmail').value.trim(), password=$('#lSenha').value; entrouAgora=true; marcarUso(true);
+  const email=$('#lEmail').value.trim(), password=$('#lSenha').value;
   const r = modoCadastro ? await sb.auth.signUp({email,password}) : await sb.auth.signInWithPassword({email,password});
   if(r.error){ $('#lErr').textContent = traduzErro(r.error.message); return; }
   if(modoCadastro && !r.data.session){ $('#lErr').style.color='var(--ok)'; $('#lErr').textContent='Conta criada. Confirme pelo link enviado ao seu e-mail e depois entre.'; }
@@ -111,30 +108,6 @@ function traduzErro(m){
   return m;
 }
 $('#logout').onclick = async () => { await sb.auth.signOut(); };
-/* ===== senha: o campo é texto mascarado, para o navegador não oferecer salvar a senha ===== */
-(()=>{ const s=$('#lSenha');
-  if(!(window.CSS && CSS.supports && CSS.supports('-webkit-text-security','disc'))){ s.type='password'; s.autocomplete='new-password'; }
-  ['copy','cut','dragstart'].forEach(ev=>s.addEventListener(ev,e=>e.preventDefault()));
-  try{ if(sessionStorage.getItem('fbb_saiu_inat')){ sessionStorage.removeItem('fbb_saiu_inat'); $('#lErr').textContent='Você saiu por inatividade. Entre de novo.'; } }catch(e){}
-})();
-/* ===== saída automática por inatividade (tempo definido em Usuários; 0 = nunca) ===== */
-const INAT_PADRAO = 30, INAT_OPCOES = [5,10,15,30,60,120,240,480,0];
-const nomeInat = n => !n ? 'Nunca' : n<60 ? n+' minutos' : (n/60)+(n===60?' hora':' horas');
-function minutosInatividade(){
-  const v = S.papel==='membro' ? S.membro?.permissoes?._inatividade : (typeof lerPref==='function' ? lerPref('inatividade_min') : null);
-  const n = Number(v ?? INAT_PADRAO); return isFinite(n) && n>=0 ? n : INAT_PADRAO;
-}
-let inatTimer=null, inatUlt=0, entrouAgora=false;
-function marcarUso(forcar){ const t=Date.now(); if(forcar || t-inatUlt>5000){ inatUlt=t; lsSet('fbb_ultimo_uso', String(t)); } }
-function inatExpirou(){ const min=minutosInatividade(); const u=Number(lsGet('fbb_ultimo_uso','0'));
-  return !!(min && u && Date.now()-u > min*60000); }
-async function sairPorInatividade(){ clearInterval(inatTimer); inatTimer=null;
-  try{ sessionStorage.setItem('fbb_saiu_inat','1'); }catch(e){}
-  try{ await sb.auth.signOut(); }catch(e){} location.reload(); }
-function checarInatividade(){ if(S.user && inatTimer && inatExpirou()) sairPorInatividade(); }
-['mousemove','mousedown','keydown','touchstart','wheel','scroll'].forEach(ev=>addEventListener(ev,()=>{ if(inatTimer) marcarUso(); },{passive:true,capture:true}));
-document.addEventListener('visibilitychange',()=>{ if(!document.hidden) checarInatividade(); });
-function iniciarInatividade(){ clearInterval(inatTimer); inatTimer=setInterval(checarInatividade,30000); }
 /* ===== celular: menu ☰ e tabelas em cartões ===== */
 const ehCelular = () => matchMedia('(max-width:700px)').matches;
 $('#btnMenu').onclick = () => { if(ehCelular()) document.body.classList.toggle('menu-on'); else { const off=document.body.classList.toggle('side-off'); lsSet('fbb_side',off?'off':'on'); } };
@@ -201,9 +174,6 @@ async function iniciar(){
     $('#view').innerHTML='<div class="card"><h3>Seu acesso ainda não foi liberado</h3><p>Peça ao administrador do escritório para cadastrar o seu e-mail ('+esc(S.user.email)+') em Usuários. Depois, saia e entre de novo.</p></div>';
     return;
   }
-  // sessão retomada depois de muito tempo parado: sai antes de carregar os dados
-  if(!entrouAgora && !VEIO_LINK && inatExpirou()){ sairPorInatividade(); return; }
-  marcarUso(true); iniciarInatividade();
   if(S.papel==='membro'){
     S.area='proc';
     const pf=S.membro.permissoes||{};

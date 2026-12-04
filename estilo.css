@@ -229,4 +229,3 @@ details.ms[open] summary{border-color:var(--accent)}
 .rico-editor:focus{outline:2px solid var(--accent-soft);border-color:var(--accent)}
 .rico-editor.vazio:before{content:attr(data-ph);color:var(--ink3);pointer-events:none}
 .rico-editor ul,.rico-editor ol,.rico-txt ul,.rico-txt ol{margin:4px 0;padding-left:22px}
-.senha-oculta{-webkit-text-security:disc}
