@@ -27,9 +27,15 @@ VIEWS.p_usuarios = () => {
   <div class="card" style="padding:0"><table><thead><tr><th>Usuário</th><th>Situação</th><th>Permissões</th><th></th></tr></thead><tbody>
   ${(S.membros||[]).map(m=>`<tr><td><b>${esc(m.nome)}</b><br><span class="muted">${esc(m.email)}</span></td>
     <td>${!m.ativo?'<span class="pill neu">Bloqueado</span>':m.user_id?'<span class="pill ok">Ativo</span>':'<span class="pill wait">Aguardando criar a conta</span>'}</td>
-    <td class="muted" style="font-size:12.5px">${esc(resumoPerm(m.permissoes))}</td><td class="num"><button class="btn sm" onclick="formMembro('${m.id}')">Editar</button></td></tr>`).join('')||'<tr><td colspan="4" class="empty">Nenhum usuário além de você.</td></tr>'}
-  </tbody></table></div>`;
+    <td class="muted" style="font-size:12.5px">${esc(resumoPerm(m.permissoes))}<br>Sai após inatividade: ${esc(nomeInat(inatMembro(m)))}</td><td class="num"><button class="btn sm" onclick="formMembro('${m.id}')">Editar</button></td></tr>`).join('')||'<tr><td colspan="4" class="empty">Nenhum usuário além de você.</td></tr>'}
+  </tbody></table></div>
+  <div class="card" style="margin-top:14px"><h3>Saída automática por inatividade</h3>
+    <p class="muted" style="font-size:13px;margin:0 0 10px">Depois desse tempo sem mexer no sistema, a pessoa é desconectada e precisa digitar a senha de novo. O tempo de cada usuário é definido no botão Editar dele.</p>
+    <label class="f" style="max-width:260px"><span>Seu tempo (administrador)</span><select id="uInatDono">${selInat(minutosInatividade())}</select></label></div>`;
+  $('#uInatDono').onchange=async e=>{ await salvarPref('inatividade_min', Number(e.target.value)); marcarUso(true); toast('Tempo de inatividade salvo.'); };
 };
+const inatMembro = m => { const n=Number(m.permissoes?._inatividade ?? INAT_PADRAO); return isFinite(n)&&n>=0?n:INAT_PADRAO; };
+const selInat = atual => (INAT_OPCOES.includes(atual)?INAT_OPCOES:[...INAT_OPCOES,atual]).map(n=>`<option value="${n}" ${n===atual?'selected':''}>${nomeInat(n)}</option>`).join('');
 async function adminUsuarios(acao, membro_id, extra={}){
   const { data:{session} } = await sb.auth.getSession();
   try{ const r=await fetch(SUPABASE_URL+'/functions/v1/admin-usuarios',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+session.access_token,apikey:SUPABASE_ANON_KEY},body:JSON.stringify({acao,membro_id,redirect:location.origin+location.pathname,...extra})}); return await r.json(); }
@@ -43,6 +49,7 @@ window.formMembro = id => {
   <div class="row" style="margin-bottom:10px"><span class="muted">Modelos prontos:</span>${Object.entries({leitura:'Só consulta',operador:'Operador',completo:'Completo'}).map(([k,t])=>`<button class="btn sm" type="button" data-preset="${k}">${t}</button>`).join('')}</div>
   <table><tbody>${AREAS_PERM.map(([k,t,acs])=>`<tr><td><b>${t}</b></td><td>${acs.map(([a,r])=>`<label class="chk" style="margin:2px 0"><input type="checkbox" data-k="${k}" data-a="${a}" ${m.permissoes?.[k]?.[a]?'checked':''}> ${r}</label>`).join('')}</td></tr>`).join('')}</tbody></table>
   <p class="muted" style="font-size:12.5px">Para editar ou excluir, a pessoa também precisa poder ver. O Financeiro e os valores de honorários ficam sempre fora do alcance dos usuários.</p>
+  <label class="f" style="max-width:260px"><span>Sair automaticamente após inatividade de</span><select id="uInat">${selInat(inatMembro(m))}</select></label>
   <label class="chk"><input type="checkbox" id="uAtivo" ${m.ativo?'checked':''}> Acesso liberado</label>
   ${id?`<div class="card" style="margin:12px 0 0;padding:12px 14px"><b>Senha</b>
     <p class="muted" style="font-size:12.5px;margin:4px 0 8px">${m.user_id?'Envie um link para a pessoa criar a nova senha, ou defina uma senha provisória e passe a ela.':'Esta pessoa ainda não tem acesso. Envie o convite: ela recebe um e-mail para criar a própria senha.'}</p>
@@ -58,6 +65,7 @@ window.formMembro = id => {
     if(!i.checked && i.dataset.a==='ver') document.querySelectorAll(`input[data-k="${k}"]`).forEach(x=>x.checked=false); });
   $('#uOk').onclick = async () => {
     const perm={}; document.querySelectorAll('input[data-k]').forEach(i=>{ if(i.checked){ (perm[i.dataset.k]=perm[i.dataset.k]||{})[i.dataset.a]=true; } });
+    perm._inatividade=Number($('#uInat').value);
     const row={nome:$('#uNome').value.trim(), ativo:$('#uAtivo').checked, permissoes:perm};
     if(!m.user_id) row.email=$('#uEmail').value.trim().toLowerCase();
     if(!row.nome || (!m.user_id && !/^\S+@\S+\.\S+$/.test(row.email))){ $('#uErr').textContent='Informe nome e e-mail válidos.'; return; }
