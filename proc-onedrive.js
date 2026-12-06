@@ -5,7 +5,8 @@
    - Documentos assinados: copiados sozinhos para <pasta dos assinados>/<tipo>/.
    O espaço usado é o do OneDrive do administrador. Pastas em escritorio.config.onedrive.
    ===================================================================== */
-const OD_PADRAO = {raiz:'Barbosa e Biondi Advogados', clientes:'Clientes', assinados:'Documentos assinados', auto:true};
+// a cópia automática começa desligada: liga-se em Configurações depois de conferir as pastas
+const OD_PADRAO = {raiz:'01 - PASTA RAIZ/00 - BARBOSA E BIONDI ADVOGADOS', clientes:'Clientes', assinados:'Documentos assinados', auto:false};
 const odCfg = () => Object.assign({}, OD_PADRAO, (typeof CFG!=='undefined' && CFG.onedrive) || {});
 // as pastas dos clientes e dos assinados ficam dentro da pasta do escritório
 const odDirCli = () => odCaminho(odCfg().raiz).concat(odCaminho(odCfg().clientes));
