@@ -51,6 +51,10 @@ async function odEnviar(token, pastaId, nome, blob){
     if(!r.ok && r.status!==202) throw new Error('envio '+r.status); ini=fim; }
   return r.json();
 }
+// abre no programa do computador (Word, Excel, PowerPoint), editando direto o arquivo do OneDrive
+const OD_APPS = {doc:['ms-word','Word'],docx:['ms-word','Word'],rtf:['ms-word','Word'],xls:['ms-excel','Excel'],xlsx:['ms-excel','Excel'],ppt:['ms-powerpoint','PowerPoint'],pptx:['ms-powerpoint','PowerPoint']};
+function odAppLink(it){ const ext=(it.name.split('.').pop()||'').toLowerCase(), ap=OD_APPS[ext], url=it.webDavUrl;
+  return ap && url ? ` <a class="btn sm" style="margin-left:6px;padding:2px 8px" href="${esc(ap[0]+':ofe|u|'+url)}" title="Abrir no ${ap[1]} do computador">Abrir no ${ap[1]}</a>` : ''; }
 const odTamanho = n => n==null?'':n<1024?n+' B':n<1048576?Math.round(n/1024)+' KB':(n/1048576).toFixed(1)+' MB';
 
 /* ---------- conectar ---------- */
@@ -99,10 +103,10 @@ window.odAbaProcesso = async p => {
       <label class="btn sm pri" style="cursor:pointer">Enviar arquivo<input type="file" id="odUp" multiple hidden></label>
       ${pilha.length?'':`<button class="btn sm" id="odTroca" title="Ligar este processo a outra pasta do OneDrive">Trocar pasta</button>`}</div>
     ${itens.length?`<table><thead><tr><th>Nome</th><th>Alterado em</th><th class="num">Tamanho</th></tr></thead><tbody>${itens.map(it=>`<tr>
-      <td>${it.folder?`<a style="cursor:pointer;text-decoration:underline" data-pasta="${it.id}">📁 ${esc(it.name)}</a> <span class="muted" style="font-size:12px">${it.folder.childCount} item(ns)</span>`:`<a href="${esc(it.webUrl)}" target="_blank" rel="noopener">📄 ${esc(it.name)}</a>`}</td>
+      <td>${it.folder?`<a style="cursor:pointer;text-decoration:underline" data-pasta="${it.id}">📁 ${esc(it.name)}</a> <span class="muted" style="font-size:12px">${it.folder.childCount} item(ns)</span>`:`<a href="${esc(it.webUrl)}" target="_blank" rel="noopener" title="Abrir no navegador">📄 ${esc(it.name)}</a>${odAppLink(it)}`}</td>
       <td class="muted">${new Date(it.lastModifiedDateTime).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'})}</td><td class="num muted">${it.folder?'':odTamanho(it.size)}</td></tr>`).join('')}</tbody></table>`
     :'<div class="empty">Pasta vazia.</div>'}
-    <div class="muted" style="font-size:12.5px;margin-top:8px">Clique num arquivo para abrir no OneDrive (Word, PDF…). O que o Claude salvar nesta pasta aparece aqui.</div>`;
+    <div class="muted" style="font-size:12.5px;margin-top:8px">Clique no nome para abrir no navegador, ou em "Abrir no Word" para editar no Word do computador (as alterações são salvas direto no OneDrive). O que o Claude salvar nesta pasta aparece aqui.</div>`;
   box.querySelectorAll('[data-pasta]').forEach(a=>a.onclick=()=>{ pilha.push(a.dataset.pasta); odAbaProcesso(p); });
   if($('#odVolta')) $('#odVolta').onclick=()=>{ pilha.pop(); odAbaProcesso(p); };
   if($('#odTroca')) $('#odTroca').onclick=()=>odEscolherPasta(token,p);
