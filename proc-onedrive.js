@@ -5,8 +5,11 @@
    - Documentos assinados: copiados sozinhos para <pasta dos assinados>/<tipo>/.
    O espaço usado é o do OneDrive do administrador. Pastas em escritorio.config.onedrive.
    ===================================================================== */
-const OD_PADRAO = {clientes:'Clientes', assinados:'Documentos assinados', auto:true};
+const OD_PADRAO = {raiz:'Barbosa e Biondi Advogados', clientes:'Clientes', assinados:'Documentos assinados', auto:true};
 const odCfg = () => Object.assign({}, OD_PADRAO, (typeof CFG!=='undefined' && CFG.onedrive) || {});
+// as pastas dos clientes e dos assinados ficam dentro da pasta do escritório
+const odDirCli = () => odCaminho(odCfg().raiz).concat(odCaminho(odCfg().clientes));
+const odDirAss = () => odCaminho(odCfg().raiz).concat(odCaminho(odCfg().assinados));
 const GRAPH = 'https://graph.microsoft.com/v1.0';
 const odSemAcento = s => String(s||'').normalize('NFD').replace(/[̀-ͯ]/g,'');
 // nomes válidos no OneDrive (sem \ / : * ? " < > | e sem ponto ou espaço no fim)
@@ -74,7 +77,7 @@ const odPastasProc = () => (typeof lerPref==='function' && lerPref('od_pastas'))
 function odCaminhoPadrao(p){
   const c=byId(S.clientes,p.cliente_id); const nome=odNome(c?.nome||'Sem cliente');
   const letra=(odSemAcento(nome).match(/[A-Za-z0-9]/)||['#'])[0].toUpperCase();
-  return odCaminho(odCfg().clientes).concat([letra, nome, odNome(p.numero||'Sem número')]);
+  return odDirCli().concat([letra, nome, odNome(p.numero||'Sem número')]);
 }
 window.odAbaProcesso = async p => {
   const box=$('#odArq'); if(!box) return;
@@ -116,7 +119,7 @@ window.odAbaProcesso = async p => {
 async function odLembrarPasta(pid, itemId){ const m={...odPastasProc()}; if(itemId) m[pid]=itemId; else delete m[pid]; await salvarPref('od_pastas', m); }
 async function odEscolherPasta(token, p){
   let atual = null, pilha=[];
-  try{ atual = await odItemPorCaminho(token, odCaminho(odCfg().clientes)); }catch(e){ atual = await odApi(token,'/me/drive/root'); }
+  for(const segs of [odDirCli(), odCaminho(odCfg().raiz), []]){ try{ atual = await odItemPorCaminho(token, segs); break; }catch(e){} }
   const desenhar = async () => {
     $('#odLista').innerHTML='<div class="muted">Carregando...</div>';
     const r=await odApi(token, `/me/drive/items/${atual.id}/children?$top=500`);
@@ -162,7 +165,7 @@ window.odSincronizarAssinados = async (manual) => {
         const blob=new Blob([d.data],{type:'application/pdf'}), cli=byId(S.clientes,a.cliente_id);
         const nome=odNome(`${(a.assinado_em||a.created_at).slice(0,10)} - ${a.titulo}${cli?' - '+cli.nome:''}`)+'.pdf';
         const destinos=[];
-        for(const tipo of odTiposDoc(a.titulo)){ const segs=odCaminho(odCfg().assinados).concat([tipo]);
+        for(const tipo of odTiposDoc(a.titulo)){ const segs=odDirAss().concat([tipo]);
           const pasta=await odGarantirPasta(token, segs); const it=await odEnviar(token, pasta.id, nome, blob); destinos.push(segs.join('/')+'/'+(it?.name||nome)); }
         const ev=(a.eventos||[]).concat([{t:new Date().toISOString(), e:'onedrive', motivo:destinos.join(' · ')}]);
         const r=await sb.from('assinaturas').update({eventos:ev}).eq('id',a.id); if(r.error) throw r.error;
@@ -185,9 +188,10 @@ window.odCardConfig = () => { const c=odCfg(), conta=odConta();
     <p class="muted" style="font-size:13px;margin:0 0 10px">Os arquivos ficam no <b>seu</b> OneDrive (o espaço usado é o dele). Cada processo ganha a aba <b>Arquivos</b>, e os documentos assinados pelos clientes são copiados sozinhos para a pasta de assinados, separados por tipo (Contratos, Procurações, Declarações…).</p>
     <div class="row" style="margin-bottom:12px" id="odStatus"><span class="muted">Verificando a conexão...</span></div>
     <div class="fgrid">
-      <label class="f"><span>Pasta dos clientes (dentro do OneDrive)</span><input id="odCfgCli" value="${esc(c.clientes)}" placeholder="Ex.: Documentos/Clientes"></label>
-      <label class="f"><span>Pasta dos documentos assinados</span><input id="odCfgAss" value="${esc(c.assinados)}" placeholder="Ex.: Documentos assinados"></label></div>
-    <p class="muted" style="font-size:12.5px;margin:0 0 8px">Pasta de cada processo: <code>${esc(odCaminho(c.clientes).join(' / ')||'OneDrive')} / letra / cliente / número do processo</code>. Se for diferente, use "Trocar pasta" na aba Arquivos do processo.</p>
+      <label class="f s2"><span>Pasta do escritório (no OneDrive; tudo começa a partir dela)</span><input id="odCfgRaiz" value="${esc(c.raiz)}" placeholder="Ex.: Barbosa e Biondi Advogados"></label>
+      <label class="f"><span>Pasta dos clientes (dentro da pasta do escritório)</span><input id="odCfgCli" value="${esc(c.clientes)}" placeholder="vazio = as letras ficam direto na pasta do escritório"></label>
+      <label class="f"><span>Pasta dos documentos assinados (dentro da pasta do escritório)</span><input id="odCfgAss" value="${esc(c.assinados)}" placeholder="Ex.: Documentos assinados"></label></div>
+    <p class="muted" style="font-size:12.5px;margin:0 0 8px">Pasta de cada processo: <code>${esc(odDirCli().join(' / ')||'OneDrive')} / letra / cliente / número do processo</code>. Assinados: <code>${esc(odDirAss().join(' / '))} / Contratos, Procurações…</code>. Se for diferente, use "Trocar pasta" na aba Arquivos do processo.</p>
     <label class="chk"><input type="checkbox" id="odCfgAuto" ${c.auto?'checked':''}> Copiar sozinho para o OneDrive cada documento assinado</label>
     ${conta?`<div class="row" id="odCopiar" style="display:none"><button class="btn sm" onclick="odSincronizarAssinados(true)">Copiar agora</button><span class="muted" style="font-size:12.5px">${pend?pend+' documento(s) assinado(s) ainda não copiado(s).':'Todos os documentos assinados já estão no OneDrive.'}</span></div>`:''}</div>`;
 };
@@ -199,4 +203,4 @@ window.odStatusConfig = async () => { const el=$('#odStatus'); if(!el || el.data
     : `<span class="pill neu">Não conectado</span> <button class="btn sm pri" onclick="odConectar()">Conectar ao OneDrive</button>`;
   if(token && $('#odCopiar')) $('#odCopiar').style.display=''; };
 new MutationObserver(()=>{ if($('#odStatus') && !$('#odStatus').dataset.ok) odStatusConfig(); }).observe(document.getElementById('view'),{childList:true});
-window.odLerConfig = () => ({ clientes:odCaminho($('#odCfgCli').value).join('/')||OD_PADRAO.clientes, assinados:odCaminho($('#odCfgAss').value).join('/')||OD_PADRAO.assinados, auto:$('#odCfgAuto').checked });
+window.odLerConfig = () => ({ raiz:odCaminho($('#odCfgRaiz').value).join('/'), clientes:odCaminho($('#odCfgCli').value).join('/'), assinados:odCaminho($('#odCfgAss').value).join('/')||OD_PADRAO.assinados, auto:$('#odCfgAuto').checked });
