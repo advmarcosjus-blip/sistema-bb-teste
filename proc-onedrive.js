@@ -117,13 +117,10 @@ window.odAbaProcesso = async p => {
     try{ for(const f of fs) await odEnviar(token, pasta.id, f.name, f); toast('Arquivo(s) enviado(s).'); }catch(err){ toast('Falha no envio: '+err.message); } odAbaProcesso(p); };
 };
 async function odLembrarPasta(pid, itemId){ const m={...odPastasProc()}; if(itemId) m[pid]=itemId; else delete m[pid]; await salvarPref('od_pastas', m); }
-// caminho de uma pasta a partir da raiz do OneDrive (ex.: "01 - PASTA RAIZ/00 - BARBOSA E BIONDI ADVOGADOS")
-function odCaminhoDoItem(it){ if(!it.parentReference || !it.parentReference.path) return [];
-  const pai=decodeURIComponent(it.parentReference.path.replace(/^.*?root:/,'')); return odCaminho(pai).concat([it.name]); }
 // opts: {titulo, inicio:[[segs], ...], aoUsar(item)}; sem opts, liga a pasta ao processo p
 async function odEscolherPasta(token, p, opts={}){
-  let atual = null, pilha=[];
-  for(const segs of (opts.inicio || [odDirCli(), odCaminho(odCfg().raiz), []])){ try{ atual = await odItemPorCaminho(token, segs); break; }catch(e){} }
+  let atual = null, pilha=[], cam=[];   // cam: caminho da pasta aberta, montado pela navegação
+  for(const segs of (opts.inicio || [odDirCli(), odCaminho(odCfg().raiz), []])){ try{ atual = await odItemPorCaminho(token, segs); cam=segs.slice(); break; }catch(e){} }
   const desenhar = async () => {
     $('#odLista').innerHTML='<div class="muted">Carregando...</div>';
     const r=await odApi(token, `/me/drive/items/${atual.id}/children?$top=500`);
@@ -131,14 +128,14 @@ async function odEscolherPasta(token, p, opts={}){
     const arqs=(r.value||[]).filter(x=>!x.folder).sort((a,b)=>a.name.localeCompare(b.name,'pt-BR'));
     $('#odAqui').textContent=atual.name==='root'?'OneDrive':atual.name; $('#odSobe').disabled=!pilha.length;
     $('#odLista').innerHTML=pastas.map(x=>`<div class="list-item" style="cursor:pointer" data-id="${x.id}"><span class="grow">📁 ${esc(x.name)}</span><span class="muted" style="font-size:12px">${x.folder.childCount}</span></div>`).join('') + arqs.map(x=>`<div class="list-item muted" style="font-size:13px">📄 ${esc(x.name)}</div>`).join('') || '<div class="empty">Pasta vazia.</div>';
-    $('#odLista').querySelectorAll('[data-id]').forEach(d=>d.onclick=()=>{ pilha.push(atual); atual=pastas.find(x=>x.id===d.dataset.id); desenhar(); });
+    $('#odLista').querySelectorAll('[data-id]').forEach(d=>d.onclick=()=>{ pilha.push(atual); atual=pastas.find(x=>x.id===d.dataset.id); cam.push(atual.name); desenhar(); });
   };
   abrirModal(`<h3>${esc(opts.titulo||'Escolher a pasta deste processo')}</h3><p class="muted" style="font-size:12.5px;margin:-4px 0 8px">Clique nas pastas para entrar. Os arquivos aparecem em cinza, só para orientação. Quando estiver na pasta certa, clique em "Usar esta pasta".</p>
     <div class="row" style="margin-bottom:8px"><button class="btn sm" id="odSobe">‹ Voltar</button><b class="grow" id="odAqui"></b></div>
     <div id="odLista" style="max-height:50vh;overflow:auto;border:1px solid var(--line);border-radius:8px"></div>
     <div class="modal-actions"><button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="odUsar">Usar esta pasta</button></div>`, {medio:true});
-  $('#odSobe').onclick=()=>{ if(pilha.length){ atual=pilha.pop(); desenhar(); } };
-  $('#odUsar').onclick=async()=>{ if(opts.aoUsar){ if(await opts.aoUsar(atual)!==false){ modalSujo=false; fecharModal(); } return; }
+  $('#odSobe').onclick=()=>{ if(pilha.length){ atual=pilha.pop(); cam.pop(); desenhar(); } };
+  $('#odUsar').onclick=async()=>{ if(opts.aoUsar){ if(await opts.aoUsar(atual, cam.slice())!==false){ modalSujo=false; fecharModal(); } return; }
     await odLembrarPasta(p.id, atual.id); OD_NAV[p.id]=[]; modalSujo=false; fecharModal(); toast('Pasta ligada ao processo.'); odAbaProcesso(p); };
   desenhar();
 }
@@ -212,11 +209,13 @@ new MutationObserver(()=>{ if($('#odStatus') && !$('#odStatus').dataset.ok) odSt
 window.odEscolherCfg = async campo => {
   const token=await odTokenSilencioso(); if(!token){ toast('Autorize o acesso ao OneDrive primeiro.'); return; }
   const raiz=odCaminho($('#odCfgRaiz').value), ehRaiz=campo==='odCfgRaiz';
+  if(!ehRaiz){ try{ await odItemPorCaminho(token, raiz); }catch(e){ toast('Não encontrei a pasta do escritório "'+raiz.join('/')+'" no OneDrive. Escolha-a de novo pelo botão Escolher… ao lado dela.'); return; } }
   await odEscolherPasta(token, null, { titulo: ehRaiz?'Escolher a pasta do escritório':'Escolher a pasta (dentro da pasta do escritório)',
     inicio: ehRaiz ? [[]] : [raiz, []],
-    aoUsar: it => { const cam=it.name==='root'&&!it.parentReference?.path ? [] : odCaminhoDoItem(it);
+    aoUsar: (it, cam) => {
       if(ehRaiz){ $('#odCfgRaiz').value=cam.join('/'); }
-      else { const ok=raiz.length<=cam.length && raiz.every((s,i)=>s.toLowerCase()===cam[i].toLowerCase());
+      else { const igual=(a,b)=>a.normalize('NFC').toLowerCase()===b.normalize('NFC').toLowerCase();
+        const ok=raiz.length<=cam.length && raiz.every((s,i)=>igual(s,cam[i]));
         if(!ok){ toast('Escolha uma pasta que fique dentro da pasta do escritório.'); return false; }
         $('#'+campo).value=cam.slice(raiz.length).join('/'); }
       toast('Caminho preenchido. Clique em "Salvar configurações".'); } });
