@@ -265,5 +265,6 @@ window.formAndamento = (pid, id) => {
     fecharModal(); toast('Andamento salvo.');
     if(criarPrazo) formEvento(null,{processo_id:pid,tipo:'prazo',titulo:'',descricao:row.descricao}); else { S.procAba='andamentos'; render(); }
   };
-  if(id&&$('#aDel')) $('#aDel').onclick=()=>confirmar('Excluir este andamento?',async()=>{ await q(sb.from('andamentos').delete().eq('id',id)); S.andamentos=S.andamentos.filter(x=>x.id!==id); render(); });
+  if(id&&$('#aDel')) $('#aDel').onclick=()=>confirmar('Excluir este andamento?',async()=>{ await q(sb.from('andamentos').delete().eq('id',id)); S.andamentos=S.andamentos.filter(x=>x.id!==id);
+    if(String(a?.origem||'').startsWith('pub:')){ const ex=lerPref('pub_and_excl')||[]; salvarPref('pub_and_excl', ex.concat([a.origem.slice(4)]).slice(-2000)); } render(); });
 };
