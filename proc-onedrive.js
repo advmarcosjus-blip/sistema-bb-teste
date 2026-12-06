@@ -121,11 +121,12 @@ async function odEscolherPasta(token, p){
     $('#odLista').innerHTML='<div class="muted">Carregando...</div>';
     const r=await odApi(token, `/me/drive/items/${atual.id}/children?$top=500`);
     const pastas=(r.value||[]).filter(x=>x.folder).sort((a,b)=>a.name.localeCompare(b.name,'pt-BR'));
+    const arqs=(r.value||[]).filter(x=>!x.folder).sort((a,b)=>a.name.localeCompare(b.name,'pt-BR'));
     $('#odAqui').textContent=atual.name==='root'?'OneDrive':atual.name; $('#odSobe').disabled=!pilha.length;
-    $('#odLista').innerHTML=pastas.map(x=>`<div class="list-item" style="cursor:pointer" data-id="${x.id}"><span class="grow">📁 ${esc(x.name)}</span><span class="muted" style="font-size:12px">${x.folder.childCount}</span></div>`).join('')||'<div class="empty">Sem subpastas.</div>';
+    $('#odLista').innerHTML=pastas.map(x=>`<div class="list-item" style="cursor:pointer" data-id="${x.id}"><span class="grow">📁 ${esc(x.name)}</span><span class="muted" style="font-size:12px">${x.folder.childCount}</span></div>`).join('') + arqs.map(x=>`<div class="list-item muted" style="font-size:13px">📄 ${esc(x.name)}</div>`).join('') || '<div class="empty">Pasta vazia.</div>';
     $('#odLista').querySelectorAll('[data-id]').forEach(d=>d.onclick=()=>{ pilha.push(atual); atual=pastas.find(x=>x.id===d.dataset.id); desenhar(); });
   };
-  abrirModal(`<h3>Escolher a pasta deste processo</h3>
+  abrirModal(`<h3>Escolher a pasta deste processo</h3><p class="muted" style="font-size:12.5px;margin:-4px 0 8px">Clique nas pastas para entrar. Os arquivos aparecem em cinza, só para orientação. Quando estiver na pasta certa, clique em "Usar esta pasta".</p>
     <div class="row" style="margin-bottom:8px"><button class="btn sm" id="odSobe">‹ Voltar</button><b class="grow" id="odAqui"></b></div>
     <div id="odLista" style="max-height:50vh;overflow:auto;border:1px solid var(--line);border-radius:8px"></div>
     <div class="modal-actions"><button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="odUsar">Usar esta pasta</button></div>`, {medio:true});
