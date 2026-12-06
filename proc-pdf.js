@@ -6,7 +6,8 @@ const MS_SCOPES = ['Files.ReadWrite'];   // OneDrive inteiro: aba Arquivos do pr
 let msalApp = null;
 function msalInst(){
   if(!msalApp){
-    const base = location.origin + location.pathname.replace(/[^/]*$/, '');
+    // o retorno do login é sempre a página do sistema principal (a única cadastrada na Microsoft); o teste fica no mesmo domínio
+    const base = /github\.io$/.test(location.hostname) ? location.origin + '/sistema-bb/' : location.origin + location.pathname.replace(/[^/]*$/, '');
     msalApp = new msal.PublicClientApplication({ auth:{ clientId:MS_CLIENT_ID, authority:'https://login.microsoftonline.com/common', redirectUri: base+'redirect.html' }, cache:{ cacheLocation:'localStorage' } });
   }
   return msalApp;

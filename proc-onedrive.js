@@ -178,12 +178,20 @@ window.odCardConfig = () => { const c=odCfg(), conta=odConta();
   const pend=(S.assinaturas||[]).filter(a=>a.status==='assinado'&&a.arquivo_assinado&&!odJaCopiado(a)).length;
   return `<div class="card" style="margin-bottom:14px"><h3>OneDrive</h3>
     <p class="muted" style="font-size:13px;margin:0 0 10px">Os arquivos ficam no <b>seu</b> OneDrive (o espaço usado é o dele). Cada processo ganha a aba <b>Arquivos</b>, e os documentos assinados pelos clientes são copiados sozinhos para a pasta de assinados, separados por tipo (Contratos, Procurações, Declarações…).</p>
-    <div class="row" style="margin-bottom:12px">${conta?`<span class="pill ok">Conectado</span> <span class="muted">${esc(conta.username||'')}</span> <button class="btn sm" onclick="odDesconectar()">Desconectar</button>`:`<span class="pill neu">Não conectado</span> <button class="btn sm pri" onclick="odConectar()">Conectar ao OneDrive</button>`}</div>
+    <div class="row" style="margin-bottom:12px" id="odStatus"><span class="muted">Verificando a conexão...</span></div>
     <div class="fgrid">
       <label class="f"><span>Pasta dos clientes (dentro do OneDrive)</span><input id="odCfgCli" value="${esc(c.clientes)}" placeholder="Ex.: Documentos/Clientes"></label>
       <label class="f"><span>Pasta dos documentos assinados</span><input id="odCfgAss" value="${esc(c.assinados)}" placeholder="Ex.: Documentos assinados"></label></div>
     <p class="muted" style="font-size:12.5px;margin:0 0 8px">Pasta de cada processo: <code>${esc(odCaminho(c.clientes).join(' / ')||'OneDrive')} / letra / cliente / número do processo</code>. Se for diferente, use "Trocar pasta" na aba Arquivos do processo.</p>
     <label class="chk"><input type="checkbox" id="odCfgAuto" ${c.auto?'checked':''}> Copiar sozinho para o OneDrive cada documento assinado</label>
-    ${conta?`<div class="row"><button class="btn sm" onclick="odSincronizarAssinados(true)">Copiar agora</button><span class="muted" style="font-size:12.5px">${pend?pend+' documento(s) assinado(s) ainda não copiado(s).':'Todos os documentos assinados já estão no OneDrive.'}</span></div>`:''}</div>`;
+    ${conta?`<div class="row" id="odCopiar" style="display:none"><button class="btn sm" onclick="odSincronizarAssinados(true)">Copiar agora</button><span class="muted" style="font-size:12.5px">${pend?pend+' documento(s) assinado(s) ainda não copiado(s).':'Todos os documentos assinados já estão no OneDrive.'}</span></div>`:''}</div>`;
 };
+// só mostra "Conectado" se a Microsoft liberar o acesso aos arquivos sem pedir login de novo
+window.odStatusConfig = async () => { const el=$('#odStatus'); if(!el || el.dataset.ok) return; el.dataset.ok='1';
+  const conta=odConta(), token=conta && await odTokenSilencioso(); if($('#odStatus')!==el) return;
+  el.innerHTML = token ? `<span class="pill ok">Conectado</span> <span class="muted">${esc(conta.username||'')}</span> <button class="btn sm" onclick="odDesconectar()">Desconectar</button>`
+    : conta ? `<span class="pill wait">Falta autorizar o acesso aos arquivos</span> <span class="muted">${esc(conta.username||'')}</span> <button class="btn sm pri" onclick="odConectar()">Autorizar</button>`
+    : `<span class="pill neu">Não conectado</span> <button class="btn sm pri" onclick="odConectar()">Conectar ao OneDrive</button>`;
+  if(token && $('#odCopiar')) $('#odCopiar').style.display=''; };
+new MutationObserver(()=>{ if($('#odStatus') && !$('#odStatus').dataset.ok) odStatusConfig(); }).observe(document.getElementById('view'),{childList:true});
 window.odLerConfig = () => ({ clientes:odCaminho($('#odCfgCli').value).join('/')||OD_PADRAO.clientes, assinados:odCaminho($('#odCfgAss').value).join('/')||OD_PADRAO.assinados, auto:$('#odCfgAuto').checked });
