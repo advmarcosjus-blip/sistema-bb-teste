@@ -117,9 +117,13 @@ window.odAbaProcesso = async p => {
     try{ for(const f of fs) await odEnviar(token, pasta.id, f.name, f); toast('Arquivo(s) enviado(s).'); }catch(err){ toast('Falha no envio: '+err.message); } odAbaProcesso(p); };
 };
 async function odLembrarPasta(pid, itemId){ const m={...odPastasProc()}; if(itemId) m[pid]=itemId; else delete m[pid]; await salvarPref('od_pastas', m); }
-async function odEscolherPasta(token, p){
+// caminho de uma pasta a partir da raiz do OneDrive (ex.: "01 - PASTA RAIZ/00 - BARBOSA E BIONDI ADVOGADOS")
+function odCaminhoDoItem(it){ if(!it.parentReference || !it.parentReference.path) return [];
+  const pai=decodeURIComponent(it.parentReference.path.replace(/^.*?root:/,'')); return odCaminho(pai).concat([it.name]); }
+// opts: {titulo, inicio:[[segs], ...], aoUsar(item)}; sem opts, liga a pasta ao processo p
+async function odEscolherPasta(token, p, opts={}){
   let atual = null, pilha=[];
-  for(const segs of [odDirCli(), odCaminho(odCfg().raiz), []]){ try{ atual = await odItemPorCaminho(token, segs); break; }catch(e){} }
+  for(const segs of (opts.inicio || [odDirCli(), odCaminho(odCfg().raiz), []])){ try{ atual = await odItemPorCaminho(token, segs); break; }catch(e){} }
   const desenhar = async () => {
     $('#odLista').innerHTML='<div class="muted">Carregando...</div>';
     const r=await odApi(token, `/me/drive/items/${atual.id}/children?$top=500`);
@@ -129,12 +133,13 @@ async function odEscolherPasta(token, p){
     $('#odLista').innerHTML=pastas.map(x=>`<div class="list-item" style="cursor:pointer" data-id="${x.id}"><span class="grow">📁 ${esc(x.name)}</span><span class="muted" style="font-size:12px">${x.folder.childCount}</span></div>`).join('') + arqs.map(x=>`<div class="list-item muted" style="font-size:13px">📄 ${esc(x.name)}</div>`).join('') || '<div class="empty">Pasta vazia.</div>';
     $('#odLista').querySelectorAll('[data-id]').forEach(d=>d.onclick=()=>{ pilha.push(atual); atual=pastas.find(x=>x.id===d.dataset.id); desenhar(); });
   };
-  abrirModal(`<h3>Escolher a pasta deste processo</h3><p class="muted" style="font-size:12.5px;margin:-4px 0 8px">Clique nas pastas para entrar. Os arquivos aparecem em cinza, só para orientação. Quando estiver na pasta certa, clique em "Usar esta pasta".</p>
+  abrirModal(`<h3>${esc(opts.titulo||'Escolher a pasta deste processo')}</h3><p class="muted" style="font-size:12.5px;margin:-4px 0 8px">Clique nas pastas para entrar. Os arquivos aparecem em cinza, só para orientação. Quando estiver na pasta certa, clique em "Usar esta pasta".</p>
     <div class="row" style="margin-bottom:8px"><button class="btn sm" id="odSobe">‹ Voltar</button><b class="grow" id="odAqui"></b></div>
     <div id="odLista" style="max-height:50vh;overflow:auto;border:1px solid var(--line);border-radius:8px"></div>
     <div class="modal-actions"><button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="odUsar">Usar esta pasta</button></div>`, {medio:true});
   $('#odSobe').onclick=()=>{ if(pilha.length){ atual=pilha.pop(); desenhar(); } };
-  $('#odUsar').onclick=async()=>{ await odLembrarPasta(p.id, atual.id); OD_NAV[p.id]=[]; modalSujo=false; fecharModal(); toast('Pasta ligada ao processo.'); odAbaProcesso(p); };
+  $('#odUsar').onclick=async()=>{ if(opts.aoUsar){ if(await opts.aoUsar(atual)!==false){ modalSujo=false; fecharModal(); } return; }
+    await odLembrarPasta(p.id, atual.id); OD_NAV[p.id]=[]; modalSujo=false; fecharModal(); toast('Pasta ligada ao processo.'); odAbaProcesso(p); };
   desenhar();
 }
 
@@ -188,9 +193,9 @@ window.odCardConfig = () => { const c=odCfg(), conta=odConta();
     <p class="muted" style="font-size:13px;margin:0 0 10px">Os arquivos ficam no <b>seu</b> OneDrive (o espaço usado é o dele). Cada processo ganha a aba <b>Arquivos</b>, e os documentos assinados pelos clientes são copiados sozinhos para a pasta de assinados, separados por tipo (Contratos, Procurações, Declarações…).</p>
     <div class="row" style="margin-bottom:12px" id="odStatus"><span class="muted">Verificando a conexão...</span></div>
     <div class="fgrid">
-      <label class="f s2"><span>Pasta do escritório (no OneDrive; tudo começa a partir dela)</span><input id="odCfgRaiz" value="${esc(c.raiz)}" placeholder="Ex.: Barbosa e Biondi Advogados"></label>
-      <label class="f"><span>Pasta dos clientes (dentro da pasta do escritório)</span><input id="odCfgCli" value="${esc(c.clientes)}" placeholder="vazio = as letras ficam direto na pasta do escritório"></label>
-      <label class="f"><span>Pasta dos documentos assinados (dentro da pasta do escritório)</span><input id="odCfgAss" value="${esc(c.assinados)}" placeholder="Ex.: Documentos assinados"></label></div>
+      <label class="f s2"><span>Pasta do escritório (no OneDrive; tudo começa a partir dela)</span><span class="row" style="flex-wrap:nowrap"><input id="odCfgRaiz" value="${esc(c.raiz)}" placeholder="Ex.: Barbosa e Biondi Advogados">${conta?'<button class="btn sm" type="button" onclick="odEscolherCfg(\'odCfgRaiz\')">Escolher…</button>':''}</span></label>
+      <label class="f"><span>Pasta dos clientes (dentro da pasta do escritório)</span><span class="row" style="flex-wrap:nowrap"><input id="odCfgCli" value="${esc(c.clientes)}" placeholder="vazio = as letras ficam direto na pasta do escritório">${conta?'<button class="btn sm" type="button" onclick="odEscolherCfg(\'odCfgCli\')">Escolher…</button>':''}</span></label>
+      <label class="f"><span>Pasta dos documentos assinados (dentro da pasta do escritório)</span><span class="row" style="flex-wrap:nowrap"><input id="odCfgAss" value="${esc(c.assinados)}" placeholder="Ex.: Documentos assinados">${conta?'<button class="btn sm" type="button" onclick="odEscolherCfg(\'odCfgAss\')">Escolher…</button>':''}</span></label></div>
     <p class="muted" style="font-size:12.5px;margin:0 0 8px">Pasta de cada processo: <code>${esc(odDirCli().join(' / ')||'OneDrive')} / letra / cliente / número do processo</code>. Assinados: <code>${esc(odDirAss().join(' / '))} / Contratos, Procurações…</code>. Se for diferente, use "Trocar pasta" na aba Arquivos do processo.</p>
     <label class="chk"><input type="checkbox" id="odCfgAuto" ${c.auto?'checked':''}> Copiar sozinho para o OneDrive cada documento assinado</label>
     ${conta?`<div class="row" id="odCopiar" style="display:none"><button class="btn sm" onclick="odSincronizarAssinados(true)">Copiar agora</button><span class="muted" style="font-size:12.5px">${pend?pend+' documento(s) assinado(s) ainda não copiado(s).':'Todos os documentos assinados já estão no OneDrive.'}</span></div>`:''}</div>`;
@@ -203,4 +208,17 @@ window.odStatusConfig = async () => { const el=$('#odStatus'); if(!el || el.data
     : `<span class="pill neu">Não conectado</span> <button class="btn sm pri" onclick="odConectar()">Conectar ao OneDrive</button>`;
   if(token && $('#odCopiar')) $('#odCopiar').style.display=''; };
 new MutationObserver(()=>{ if($('#odStatus') && !$('#odStatus').dataset.ok) odStatusConfig(); }).observe(document.getElementById('view'),{childList:true});
+// botão "Escolher…" das Configurações: navega no OneDrive e preenche o caminho
+window.odEscolherCfg = async campo => {
+  const token=await odTokenSilencioso(); if(!token){ toast('Autorize o acesso ao OneDrive primeiro.'); return; }
+  const raiz=odCaminho($('#odCfgRaiz').value), ehRaiz=campo==='odCfgRaiz';
+  await odEscolherPasta(token, null, { titulo: ehRaiz?'Escolher a pasta do escritório':'Escolher a pasta (dentro da pasta do escritório)',
+    inicio: ehRaiz ? [[]] : [raiz, []],
+    aoUsar: it => { const cam=it.name==='root'&&!it.parentReference?.path ? [] : odCaminhoDoItem(it);
+      if(ehRaiz){ $('#odCfgRaiz').value=cam.join('/'); }
+      else { const ok=raiz.length<=cam.length && raiz.every((s,i)=>s.toLowerCase()===cam[i].toLowerCase());
+        if(!ok){ toast('Escolha uma pasta que fique dentro da pasta do escritório.'); return false; }
+        $('#'+campo).value=cam.slice(raiz.length).join('/'); }
+      toast('Caminho preenchido. Clique em "Salvar configurações".'); } });
+};
 window.odLerConfig = () => ({ raiz:odCaminho($('#odCfgRaiz').value).join('/'), clientes:odCaminho($('#odCfgCli').value).join('/'), assinados:odCaminho($('#odCfgAss').value).join('/')||OD_PADRAO.assinados, auto:$('#odCfgAuto').checked });
