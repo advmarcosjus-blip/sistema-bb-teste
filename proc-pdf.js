@@ -2,7 +2,7 @@
    PDF FIEL: conversão pelo Word on-line (Microsoft Graph / OneDrive)
    ===================================================================== */
 const MS_CLIENT_ID = 'cc0c49e0-18b7-4bae-91bc-e74a3bed313a';
-const MS_SCOPES = ['Files.ReadWrite.AppFolder'];
+const MS_SCOPES = ['Files.ReadWrite'];   // OneDrive inteiro: aba Arquivos do processo e cópia dos documentos assinados
 let msalApp = null;
 function msalInst(){
   if(!msalApp){
