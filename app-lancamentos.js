@@ -155,12 +155,14 @@ window.formLanc = (id, pre={}) => {
       if($('#lPrev')) base.previsto=$('#lPrev').checked;
       const dataAnt=ed.data, vencAnt=ed.vencimento;
       if(modoTot && ed.pago) base.valor=Number(ed.valor);
+      // em aberto, o valor digitado é o próprio previsto: some a diferença de uma baixa antiga (antecipação do cartão guarda o bruto e fica)
+      if(!base.pago && !ed.antecipacao) base.valor_original=null;
       await q(sb.from('lancamentos').update(base).eq('id',ed.id)); Object.assign(ed,base);
       await sincReembolso(ed);
       if(ed.grupo_id && $('#lGrupo')?.checked){
         const seguintes=S.lanc.filter(x=>x.grupo_id===ed.grupo_id && x.parcela>ed.parcela && !x.pago); // as já pagas ficam como estão
         const upd={descricao:desc,...(modoTot?{}:{valor}),categoria_id:base.categoria_id,favorecido_id:favId,conta_id:conta,cliente_id:base.cliente_id,processo_id:base.processo_id,natureza_honorario:base.natureza_honorario,forma_pagamento:base.forma_pagamento,...('numero_contrato' in base?{numero_contrato:base.numero_contrato}:{})};
-        if(seguintes.length){ await q(sb.from('lancamentos').update(upd).in('id',seguintes.map(x=>x.id))); seguintes.forEach(x=>Object.assign(x,upd)); }
+        if(seguintes.length){ if(!modoTot) upd.valor_original=null; const sg=seguintes.filter(x=>!x.antecipacao); if(sg.length){ await q(sb.from('lancamentos').update(upd).in('id',sg.map(x=>x.id))); sg.forEach(x=>Object.assign(x,upd)); } const an=seguintes.filter(x=>x.antecipacao); if(an.length){ const {valor_original:_,...u2}=upd; await q(sb.from('lancamentos').update(u2).in('id',an.map(x=>x.id))); an.forEach(x=>Object.assign(x,u2)); } }
         // data (competência/compra) ou vencimento alterados: as parcelas seguintes acompanham, mês a mês
         if(seguintes.length && (data!==dataAnt || venc!==vencAnt)){
           await Promise.all(seguintes.map(async x=>{ const k=(x.parcela||0)-(ed.parcela||0), d=addMeses(data,k);
