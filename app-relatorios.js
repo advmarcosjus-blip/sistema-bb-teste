@@ -296,7 +296,6 @@ VIEWS.custas = () => {
   <div class="grid g3" style="margin-bottom:14px">
     <div class="card kpi"><div class="lbl">A reembolsar pelos clientes</div><div class="val">${brl(sum(abertas))}</div><div class="sub">${abertas.length} lançamento(s) · desde o início</div></div>
     <div class="card kpi"><div class="lbl">Nesta lista</div><div class="val">${brl(sum(L))}</div><div class="sub">${L.length} lançamento(s) · ${perTxt}</div></div>
-    ${cliCred.length?`<div class="card kpi" title="${esc(cliCred.map(([id,v])=>nomeCliPuro(id)+': '+brl(v)).join('\n'))}"><div class="lbl">Adiantamentos de clientes (saldo)</div><div class="val">${brl(cliCred.reduce((a,x)=>a+x[1],0))}</div><div class="sub">${cliCred.map(([id,v])=>esc(nomeCliPuro(id))+' '+brl(v)).slice(0,3).join(' · ')}${cliCred.length>3?' · …':''}</div></div>`:''}
     ${CUF.sit!=='abertas'?`<div class="card kpi"><div class="lbl">Já reembolsadas na lista</div><div class="val pos">${brl(sum(noPer))}</div><div class="sub">${noPer.length} lançamento(s)</div></div>`:''}
   </div>
   ${grupos.map(([id,arr])=>{ const ab=arr.filter(l=>!l.reembolsado), R=id!=='—'?resumoAdiant(id):{tem:false}, podeCred=R.tem&&ab.length&&R.saldo>=sum(ab)-0.004;
